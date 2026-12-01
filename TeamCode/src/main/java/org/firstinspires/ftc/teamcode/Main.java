@@ -1,48 +1,99 @@
 package org.firstinspires.ftc.teamcode;
 
+import com.bylazar.telemetry.JoinedTelemetry;
 import com.bylazar.telemetry.PanelsTelemetry;
-import com.bylazar.telemetry.TelemetryManager;
-
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 import org.firstinspires.ftc.teamcode.Helper.GamepadHelper;
+import org.firstinspires.ftc.teamcode.Helper.Turret;
+
+import java.util.List;
 
 @TeleOp
 public class Main extends OpMode {
     Drivetrain dt;
     Intake intake;
-    Shooter shooter;
+    localizer localize;
+    Shooter shoot;
+    Turret turret;
 
     GamepadHelper xbox;
+    GoBildaPinpointDriver pinpoint;
+    Limelight3A limelight;
 
-    TelemetryManager panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
+
+    double[] localizeOut = new double[6];
+    public double batteryVoltage = Double.MAX_VALUE;
+    List<VoltageSensor> voltageSensors;
+
 
     @Override
     public void init() {
+        // Every telemetry.addData from here on (Main and every subsystem's op.telemetry) goes to BOTH
+        // the Driver Hub and Panels, where number lines can be graphed. Must be the first line of init.
+        telemetry = new JoinedTelemetry(PanelsTelemetry.INSTANCE.getFtcTelemetry(), telemetry);
+
         xbox = new GamepadHelper(this);
+        pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pin");
+        // tryGet: null if the Limelight isn't in the config, and the localizer then runs on the Pinpoint alone
+        limelight = hardwareMap.tryGet(Limelight3A.class, "lime");
+        voltageSensors = hardwareMap.getAll(VoltageSensor.class); // one per hub
 
-        // Create drivetrain instance (field-centric, Pinpoint localizer)
-        dt = new Drivetrain(this);
-        intake = new Intake(this, xbox);
-        shooter = new Shooter(this, xbox);
-
-
+        // initialize subsystems
+        // localizer first: it sets the Pinpoint's starting pose, which the Drivetrain reads as "forward"
+        localize = new localizer(pinpoint, limelight); // the actual goated class
+        dt = new Drivetrain(this, localize.currentHeading(), localize.startedFromAuto); // field centric
+        intake = new Intake(this, xbox);    // X = stop, A = intake, B = outtake, Y = shoot
+        turret = new Turret(this);
+        turret.aimAt(0); // face forward until we know where we are
+        shoot = new Shooter(this, xbox);    // gamepad1 dpad right = flywheel on/off
     }
 
     @Override
     public void loop() {
-        // Read button edges once per loop, before any subsystem checks them
+        // Read once per loop to update shi
         xbox.update();
+        // Turret first: the localizer needs to know where the camera (on the turret) is pointing
+        turret.update();
+        // robotX, robotY, robotHeading, turretTargetHeading, distanceToGoal
+        localizeOut = localize.update(turret.getAngle(), turret.isSettled());
+        // Only aim once the pose is real (Limelight fixed it, or Auto handed it over). Before that, face forward
+        // so the camera looks where the driver points the robot.
+        boolean poseIsReal = localize.isLocalized() || localize.startedFromAuto;
+        turret.aimAt(poseIsReal ? localizeOut[localizer.TURRET_ANGLE] : 0);
+        turret.setLeds(localize.isLocalized(), false);
+        getBatVolts();
 
-        dt.update();
+        // update da subsystems
+        dt.shiftForward(localize.takeFrameShift()); // keep "forward" steady if the heading frame jumped
+        dt.update(localizeOut[localizer.HEADING]);  // drive with the localizer's field heading
         intake.updateIntake();
-        shooter.updateShooter();
-
-        // Send telemetry once per loop so subsystems don't overwrite each other's lines
-        panelsTelemetry.update(telemetry);
+        // shooter needs current battery voltage and the distance to the shooter
+        shoot.updateShooter(batteryVoltage, localizeOut[localizer.LL_DISTANCE]);
 
 
+        // LOCALIZER-ONLY telemetry: throw away every line the subsystems added this loop
+        // (drivetrain, intake, shooter), then show just the localizer. Delete clear() to get them back.
+        telemetry.clear();
+        localize.addTelemetry(telemetry);
+        telemetry.addData("Turret now / cmd (deg)", "%.1f / %.1f%s",
+                Math.toDegrees(turret.getAngle()), Math.toDegrees(turret.getCommandedAngle()),
+                turret.isSettled() ? "" : "  (moving)");
+        telemetry.addData("Turret servo pos", "%.3f", Turret.angleToPosition(turret.getCommandedAngle()));
 
+        // Send telemetry once per loop so subsystems don't overwrite each other
+        telemetry.update();
+    }
+
+    void getBatVolts(){
+        double total = 0;
+        for (VoltageSensor sensor : voltageSensors) {
+            total += sensor.getVoltage();
+        }
+        batteryVoltage = total / voltageSensors.size();
     }
 }

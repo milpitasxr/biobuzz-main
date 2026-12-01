@@ -1,23 +1,14 @@
 package org.firstinspires.ftc.teamcode;
-
 import com.bylazar.configurables.annotations.Configurable;
-import com.bylazar.telemetry.PanelsTelemetry;
-import com.bylazar.telemetry.TelemetryManager;
-import com.pedropathing.math.Pose;
-import com.pedropathing.revhub.localizers.PinpointLocalizer;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Gamepad;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
-import org.firstinspires.ftc.teamcode.pedro.Constants;
-import org.firstinspires.ftc.teamcode.pedro.PoseStorage;
+import org.firstinspires.ftc.teamcode.Helper.PIDController;
 
-/**
- * Field-centric mecanum drive. The goBILDA Pinpoint is the localizer: it gives the robot's
- * field pose (x, y in inches, heading in radians), configured from Constants.localizerConfig
- * so TeleOp and Pedro Auto share the exact same pod offsets/directions.
- */
+// @Configurable: every public static (non-final) field shows up in Panels under "Drivetrain"
 @Configurable
 public class Drivetrain {
     DcMotorEx leftFront, leftBack, rightFront, rightBack;
@@ -25,20 +16,44 @@ public class Drivetrain {
     public double powerFactor = 1;
     Gamepad xbox;
 
-    PinpointLocalizer localizer;
-    Pose pose = new Pose(0, 0, 0);   // field pose, read from the Pinpoint once per loop
-
-    // Field heading (radians) that points straight away from the driver.
-    // Stick "up" drives the robot toward this heading. Back button re-zeroes it.
+    // The driver's "forward", stored as a FIELD direction (rad). Since the heading we drive with is the
+    // localizer's field heading, every Limelight heading fix makes driving more accurate instead of
+    // swinging the controls around.
     double driverForward;
 
-    TelemetryManager panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
+    // Field direction pointing away from each alliance's driver station (deg).
+    // TODO: measure: stand where the drivers stand, point the robot away from you, read the field heading.
+    public static double RED_FORWARD_DEG = 90;
+    public static double BLUE_FORWARD_DEG = -90;
 
     // Tune these for your bot
     static final double DRIVE_DEADZONE = 0.05;      // ignore tiny stick drift
     static final double TURN_FACTOR = 0.6;   // how fast right stick spins the bot
 
-    public Drivetrain(OpMode opmode) {
+    // ---------------- Heading hold PID (live from Panels) ----------------
+    // When the right stick is let go, the PID holds the robot at targetHeading.
+    // Error is in RADIANS, output is turn power (same units as the stick turn).
+    public static double Kp = 1.0;
+    public static double Ki = 0;
+    public static double Kd = 0;
+    public static double max_Integral = 0.5;        // cap on the integral sum (rad*s)
+    public static double max_power = 0.6;    // most turn power the PID may use
+    public static boolean HEADING_HOLD = true;       // false = plain stick turning, no PID
+    // After the stick is released, lock the heading once the robot turns slower than this (deg/s)
+    public static double LOCK_RATE_DEG_PER_S = 20;
+
+    PIDController headingPID = new PIDController(Kp, Ki, Kd, max_Integral);
+    double targetHeading;          // field heading (rad) the PID holds
+    boolean holdingHeading = false;
+    double lastFieldHeading;       // last loop's heading, for the turn rate
+    long lastHeadingNs = 0;
+    double lastTurnRate = 0;       // rad/s, kept for telemetry
+
+    /**
+     * @param startHeading    the robot's field heading at init (rad), from the localizer
+     * @param startedFromAuto true if that heading is a real field heading (Auto handed us the pose)
+     */
+    public Drivetrain(OpMode opmode, double startHeading, boolean startedFromAuto) {
         // Initialize variables
         op = opmode;
         xbox = op.gamepad1;
@@ -47,14 +62,16 @@ public class Drivetrain {
         leftBack = op.hardwareMap.get(DcMotorEx.class, "bL");
         rightBack = op.hardwareMap.get(DcMotorEx.class, "bR");
 
-        // Pinpoint setup comes from Pedro's config (recalibrates the IMU, keep the robot still in init)
-        localizer = new PinpointLocalizer(op.hardwareMap, Constants.localizerConfig);
-        // Pick up where Auto left off so the field pose stays continuous into TeleOp
-        localizer.setPose(PoseStorage.currentPose);
-        pose = PoseStorage.currentPose;
+        // Real field heading -> use the alliance's forward. Made-up start (testing from 0,0,0) ->
+        // whatever way the robot faces right now is forward, like before.
+        if (startedFromAuto) {
+            driverForward = Math.toRadians(localizer.RED_ALLIANCE ? RED_FORWARD_DEG : BLUE_FORWARD_DEG);
+        } else {
+            driverForward = startHeading;
+        }
 
-        // Whatever way the robot faces at init is "forward" for the driver
-        driverForward = pose.heading();
+        targetHeading = startHeading;
+        lastFieldHeading = startHeading;
 
         // Set Zero power behavior for all 4 drive motors
         rightFront.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
@@ -63,23 +80,20 @@ public class Drivetrain {
         leftBack.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
 
         // Reverse direction of motors if needed (prolly left motors icl)
-        // leftFront.setDirection(DcMotorEx.Direction.REVERSE);
+         leftFront.setDirection(DcMotorEx.Direction.REVERSE);
+         leftBack.setDirection(DcMotorSimple.Direction.REVERSE);
     }
 
-    /** Call this once per loop. Updates the Pinpoint, then drives field-centric from both sticks. */
-    public void update() {
-        localizer.update();
-        pose = localizer.state().pose();
-        PoseStorage.currentPose = pose;
-
+    /** @param fieldHeading the robot's field heading this loop (rad), from localizer output[HEADING] */
+    public void update(double fieldHeading) {
         // Back button: "forward" becomes wherever the robot is facing right now.
-        // Only the driver offset changes; the Pinpoint's field pose is left alone.
         if (xbox.back) {
-            driverForward = pose.heading();
+            driverForward = fieldHeading;
+            holdingHeading = false; // re-lock wherever the robot is now
         }
 
         // Robot heading measured from the driver's forward direction
-        double heading = AngleUnit.normalizeRadians(pose.heading() - driverForward);
+        double heading = AngleUnit.normalizeRadians(fieldHeading - driverForward);
 
         // Left stick as a vector: x = right, y = forward (stick y is inverted)
         double x = deadzone(xbox.left_stick_x);
@@ -91,26 +105,24 @@ public class Drivetrain {
 
         double power = Math.hypot(x1, y1);
         double theta = Math.atan2(y1, x1);
-        double turn = getTurn();
+        double turn = getTurn(fieldHeading);
 
-        panelsTelemetry.addData("X (in)", pose.x());
-        panelsTelemetry.addData("Y (in)", pose.y());
-        panelsTelemetry.addData("Heading (deg)", Math.toDegrees(pose.heading()));
-        panelsTelemetry.addData("Driver heading (deg)", Math.toDegrees(heading));
+        op.telemetry.addData("Field heading (deg)", Math.toDegrees(fieldHeading));
+        op.telemetry.addData("Driver heading (deg)", Math.toDegrees(heading));
 
         updateDrivetrain(turn, theta, power);
     }
 
-    /** Field pose from the Pinpoint (inches, radians). */
-    public Pose getPose() {
-        return pose;
+    /**
+     * Turns "forward" by the same amount the localizer's whole heading frame just moved
+     * (localizer.takeFrameShift()), so a big first Limelight fix doesn't swing the controls.
+     */
+    public void shiftForward(double shift) {
+        driverForward = AngleUnit.normalizeRadians(driverForward + shift);
+        // The held heading lives in the same frame, so move it too or the robot would spin to "fix" it
+        targetHeading = AngleUnit.normalizeRadians(targetHeading + shift);
     }
 
-    /**
-     * Rotates a field-frame stick vector into the robot's frame using a 2D rotation matrix.
-     * heading is the robot's yaw in radians (counter-clockwise positive).
-     * Returns {x, y} in the robot frame.
-     */
     private double[] fieldToRobot(double x, double y, double heading) {
         // Rotate by -heading: [cos h  sin h; -sin h  cos h] * [x; y]
         double cos = Math.cos(heading);
@@ -120,13 +132,79 @@ public class Drivetrain {
         return new double[]{robotX, robotY};
     }
 
+    // method to remove stick drift and small changes
     private double deadzone(double value) {
         return Math.abs(value) > DRIVE_DEADZONE ? value : 0;
     }
 
-    private double getTurn() {
-        // Right stick drives rotation directly, scaled down so it isn't too twitchy
-        return deadzone(xbox.right_stick_x) * TURN_FACTOR;
+    /**
+     * Stick moved: the driver turns the robot directly.
+     * Stick released: the heading PID holds the robot at targetHeading.
+     * Positive turn = clockwise (stick right), so it's the opposite sign of the CCW-positive heading.
+     */
+    private double getTurn(double fieldHeading) {
+        double turn = computeTurn(fieldHeading);
+        graphHeading(fieldHeading);
+        return turn;
+    }
+
+    /**
+     * Sends the heading numbers every loop (not just while holding) so the Panels graph has no gaps.
+     * When the driver is turning there is no target, so target = current and error = 0.
+     */
+    private void graphHeading(double fieldHeading) {
+        double target = holdingHeading ? targetHeading : fieldHeading;
+        double error = AngleUnit.normalizeRadians(target - fieldHeading);
+        op.telemetry.addData("Heading target (deg)", Math.toDegrees(target));
+        op.telemetry.addData("Heading current (deg)", Math.toDegrees(fieldHeading));
+        op.telemetry.addData("Heading error (deg)", Math.toDegrees(error));
+        op.telemetry.addData("Heading turn rate (deg/s)", Math.toDegrees(lastTurnRate));
+        op.telemetry.addData("Heading holding (1 = yes)", holdingHeading ? 1 : 0);
+    }
+
+    private double computeTurn(double fieldHeading) {
+        double stick = deadzone(xbox.right_stick_x);
+
+        // Turn rate (rad/s), so we can tell when the robot has stopped spinning
+        long now = System.nanoTime();
+        double dt = (lastHeadingNs == 0) ? 0 : (now - lastHeadingNs) / 1e9;
+        double turnRate = dt > 0 ? AngleUnit.normalizeRadians(fieldHeading - lastFieldHeading) / dt : 0;
+        lastHeadingNs = now;
+        lastFieldHeading = fieldHeading;
+        lastTurnRate = turnRate;
+
+        if (!HEADING_HOLD || stick != 0) {
+            // Driver is turning, change the target heading
+            holdingHeading = false;
+            headingPID.reset();
+            return stick * TURN_FACTOR;
+        }
+
+        if (!holdingHeading) {
+            if (!shouldLockHeading(turnRate)) {
+                return 0; // still coasting from the driver's turn, let it settle first
+            }
+            targetHeading = fieldHeading;
+            holdingHeading = true;
+            headingPID.reset();
+        }
+
+        // Re-read the gains every loop so Panels edits apply immediately
+        headingPID.setConstants(Kp, Ki, Kd, max_Integral);
+        double error = AngleUnit.normalizeRadians(targetHeading - fieldHeading);
+        double turn = -headingPID.update(error);
+        turn = Math.max(-max_power, Math.min(max_power, turn));
+        return turn;
+    }
+
+    /**
+     * Called each loop after the driver lets go of the right stick, until it returns true.
+     * Returning true locks the robot's CURRENT heading as the one the PID holds.
+     * @param turnRate how fast the robot is spinning right now (rad/s, CCW positive)
+     */
+    private boolean shouldLockHeading(double turnRate) {
+        // Slow enough that the leftover coast is a fraction of a degree
+        return Math.abs(turnRate) < Math.toRadians(LOCK_RATE_DEG_PER_S);
     }
 
     public void updateDrivetrain(double turn, double theta, double power) {
@@ -152,9 +230,9 @@ public class Drivetrain {
         leftBackPower /= maxPower;
         rightBackPower /= maxPower;
 
-        leftFront.setPower(-leftFrontPower * powerFactor);
+        leftFront.setPower(leftFrontPower * powerFactor);
         rightFront.setPower(rightFrontPower * powerFactor);
-        leftBack.setPower(-leftBackPower * powerFactor);
+        leftBack.setPower(leftBackPower * powerFactor);
         rightBack.setPower(rightBackPower * powerFactor);
     }
 }

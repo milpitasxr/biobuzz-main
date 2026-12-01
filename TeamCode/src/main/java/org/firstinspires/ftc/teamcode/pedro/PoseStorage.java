@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.pedro;
 
+import android.os.SystemClock;
+
 import com.pedropathing.math.Pose;
 
 /**
@@ -8,5 +10,20 @@ import com.pedropathing.math.Pose;
  * so TeleOp starts knowing exactly where Auto left the robot.
  */
 public class PoseStorage {
-    public static Pose currentPose = new Pose(0, 0, 0);
+    // How long a saved pose counts as "recent" (Auto -> TeleOp is usually well under this)
+    public static final long MAX_AGE_MS = 60_000;
+
+    public static Pose currentPose = null; // Pedro units: inches + radians
+    private static long savedAtMs = 0;
+
+    /** Call from Auto every loop. */
+    public static void save(Pose pose) {
+        currentPose = pose;
+        savedAtMs = SystemClock.elapsedRealtime();
+    }
+
+    /** True if Auto saved a pose in the last MAX_AGE_MS. */
+    public static boolean isRecent() {
+        return currentPose != null && SystemClock.elapsedRealtime() - savedAtMs < MAX_AGE_MS;
+    }
 }

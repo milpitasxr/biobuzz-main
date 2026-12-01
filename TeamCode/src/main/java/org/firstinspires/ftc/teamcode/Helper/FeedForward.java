@@ -1,6 +1,4 @@
 package org.firstinspires.ftc.teamcode.Helper;
-
-import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
@@ -8,7 +6,6 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 import java.util.List;
 
 @TeleOp
-@Configurable
 public class FeedForward extends OpMode {
 
     DcMotorEx shooter;

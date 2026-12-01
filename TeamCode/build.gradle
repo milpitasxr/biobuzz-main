@@ -24,11 +24,10 @@ android {
         jniLibs.useLegacyPackaging true
     }
 
-    // The AutoTune tuners need the tuning library, so leave them out unless pedroAutoTune=true
+    // Pedro code only builds while tuning (pedroAutoTune=true); normally the hub runs without it
     if (findProperty('pedroAutoTune') != 'true') {
         sourceSets.main.java {
-            exclude '**/pedro/Tuning.java'
-            exclude '**/pedro/procedures/**'
+            exclude '**/pedro/**'
         }
     }
 }
@@ -36,5 +35,3 @@ android {
 dependencies {
     implementation project(':FtcRobotController')
 }
-
-apply from: "$rootDir/simloop-starter/simloop.gradle"
