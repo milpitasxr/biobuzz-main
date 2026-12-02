@@ -50,8 +50,9 @@ public class localizer {
     public static double START_HEADING_DEG = 0;
 
     // Where the turret's spin axis is, from the robot center (mm, +x = robot forward, +y = robot left)
-    public static double TURRET_X = 34.519495;
+    public static double TURRET_X = -34.519495;
     public static double TURRET_Y = 0;
+
     // Where the Limelight lens is, from the turret axis, when the turret faces robot forward (mm)
     public static double CAMERA_X = 124.36;
     public static double CAMERA_Y = 0;
@@ -112,10 +113,10 @@ public class localizer {
     }
 
     // ---------------- Output (read this from anywhere) ----------------
-    // TURRET_ANGLE: robot-relative (rad), DISTANCE: turret axis -> TARGET aim point (mm)
-    // LL_DISTANCE:  straight-line lens -> TARGET's tags (mm), -1 when none in view (shooter interpolation)
-    public static final int X = 0, Y = 1, HEADING = 2, TURRET_ANGLE = 3, DISTANCE = 4, LL_DISTANCE = 5;
-    public double[] output = new double[6];
+    // TURRET_ANGLE: robot-relative (rad), turret axis -> TARGET aim point
+    // DISTANCE:     ROBOT CENTER (x, y) -> TARGET aim point, on the floor (mm). The shooter uses this.
+    public static final int X = 0, Y = 1, HEADING = 2, TURRET_ANGLE = 3, DISTANCE = 4;
+    public double[] output = new double[5];
 
     // ---------------- Hardware ----------------
     GoBildaPinpointDriver pinpoint;
@@ -188,15 +189,14 @@ public class localizer {
         output[Y] = pose[1];
         output[HEADING] = pose[2];
 
-        // 4. Aim: vector from the TURRET AXIS (where we shoot from) to the target's aim point
+        // 4. Aim: vector from the TURRET AXIS (it spins there) to the target's aim point
         double[] turretOffset = rotate(TURRET_X, TURRET_Y, output[HEADING]);
-        double dx = TARGET.x - (output[X] + turretOffset[0]);
-        double dy = TARGET.y - (output[Y] + turretOffset[1]);
-        output[TURRET_ANGLE] = normalize(Math.atan2(dy, dx) - output[HEADING]);
-        output[DISTANCE] = Math.hypot(dx, dy);
+        double aimDx = TARGET.x - (output[X] + turretOffset[0]);
+        double aimDy = TARGET.y - (output[Y] + turretOffset[1]);
+        output[TURRET_ANGLE] = normalize(Math.atan2(aimDy, aimDx) - output[HEADING]);
 
-        // Straight lens -> target tags, for shooter interpolation. Holds between frames.
-        if (frame != null || limelight == null) output[LL_DISTANCE] = tags.lensDistanceTo(TARGET.tagIds);
+        // 5. Shooter distance: robot pose (x, y) -> target's aim point
+        output[DISTANCE] = Math.hypot(TARGET.x - output[X], TARGET.y - output[Y]);
 
         return output;
     }
@@ -359,8 +359,7 @@ public class localizer {
 //                Math.min(errX.count(), errY.count()), POSE_SAMPLES,
 //                turretSettled ? "" : "  [turret moving, paused]");
         t.addData("Turret target (deg)", "%.1f", Math.toDegrees(output[TURRET_ANGLE]));
-        t.addData("Distance turret -> aim (mm)", "%.0f", output[DISTANCE]);
-//        t.addData("LL lens -> target tags (mm)", output[LL_DISTANCE] < 0 ? "-- not in view" : String.format("%.0f", output[LL_DISTANCE]));
+        t.addData("Distance robot -> target (mm)", "%.0f", output[DISTANCE]);
     }
 
     // Helpers

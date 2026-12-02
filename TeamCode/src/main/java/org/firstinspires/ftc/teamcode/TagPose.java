@@ -38,16 +38,14 @@ public class TagPose {
         public final HiveTag tag;
         public final double forward, left, height; // mm, from the lens, leveled (height = above the floor)
         public final double area;                  // % of the image: bigger = closer
-        public final double lensDistance;          // mm, straight line lens -> tag
         public HiveTag.Position spot;              // where it is on the field (high or low)
 
-        Seen(HiveTag tag, double forward, double left, double height, double area, double lensDistance) {
+        Seen(HiveTag tag, double forward, double left, double height, double area) {
             this.tag = tag;
             this.forward = forward;
             this.left = left;
             this.height = height;
             this.area = area;
-            this.lensDistance = lensDistance;
         }
     }
 
@@ -70,8 +68,7 @@ public class TagPose {
 
             Position c = f.getTargetPoseCameraSpace().getPosition().toUnit(DistanceUnit.MM);
             double[] level = cameraToLevel(c.x, c.y, c.z);
-            Seen s = new Seen(tag, level[0], level[1], level[2], f.getTargetArea(),
-                    Math.sqrt(c.x * c.x + c.y * c.y + c.z * c.z));
+            Seen s = new Seen(tag, level[0], level[1], level[2], f.getTargetArea());
             s.spot = pickSpot(tag, s.height);
             seen.add(s);
         }
@@ -124,20 +121,6 @@ public class TagPose {
         return new double[]{forward, SIDE_SIGN * x, CAMERA_HEIGHT_MM + up};
     }
 
-    /** Straight-line lens -> tag distance (mm), averaged over these tag IDs in view, or -1 if none. */
-    public double lensDistanceTo(int[] tagIds) {
-        double total = 0;
-        int count = 0;
-        for (Seen s : seen) {
-            for (int id : tagIds) {
-                if (s.tag.id == id) {
-                    total += s.lensDistance;
-                    count++;
-                }
-            }
-        }
-        return count == 0 ? -1 : total / count;
-    }
 
     public List<Seen> seenTags() { return seen; }
     public List<Seen> usedTags() { return used; }

@@ -26,7 +26,7 @@ public class Main extends OpMode {
     Limelight3A limelight;
 
 
-    double[] localizeOut = new double[6];
+    double[] localizeOut = new double[5];
     public double batteryVoltage = Double.MAX_VALUE;
     List<VoltageSensor> voltageSensors;
 
@@ -91,7 +91,7 @@ public class Main extends OpMode {
         dt.update(localizeOut[localizer.HEADING]);  // drive with the localizer's field heading
         intake.updateIntake();
         // shooter needs current battery voltage and the distance to the shooter
-        shoot.updateShooter(batteryVoltage, localizeOut[localizer.LL_DISTANCE]);
+        shoot.updateShooter(batteryVoltage, localizeOut[localizer.DISTANCE]);
 
 
         // LOCALIZER-ONLY telemetry: throw away every line the subsystems added this loop
