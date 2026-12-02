@@ -23,10 +23,12 @@ dependencies {
     implementation 'com.pedropathing.ivy:pedro:1.1.1'
 
 
-    // Pedro + AutoTune (the :10158 page). Only built when pedroAutoTune=true in gradle.properties,
-    // because tuning brings in Sloth, which crashes OnBot Java and breaks Panels @Configurable edits.
+    // Pedro core (Follower, Paths, Poses): always built so autons work alongside Panels. No Sloth in here.
+    implementation 'com.pedropathing:revhub:3.0.2'
+
+    // Pedro AutoTune (the :10158 page). Only built when pedroAutoTune=true in gradle.properties,
+    // because the tuning library brings in Sloth, which breaks Panels @Configurable edits.
     if (findProperty('pedroAutoTune') == 'true') {
-        implementation 'com.pedropathing:revhub:3.0.2'
         implementation 'com.pedropathing:tuning:1.0.3-beta.1' // 1.0.0 never registers @Tuner methods
     }
 }

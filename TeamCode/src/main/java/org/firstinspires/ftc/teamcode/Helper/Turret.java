@@ -32,25 +32,26 @@ public class Turret {
     public static double SERVO_TRAVEL_DEG = 350;
     public static double GEAR_RATIO = 0.85;
     // +1 if a BIGGER servo position turns the turret LEFT (counterclockwise from above), -1 if right.
-    // 2495 us (position 1) = right, so -1.
-    public static double DIRECTION = -1;
+    // Set on the robot: the turret turned the opposite way of the aim angle with -1, so +1.
+    public static double DIRECTION = 1;
     // Furthest the turret may turn each way from forward, degrees. Full travel is 350 * 0.85 = 297.5,
     // so +-148.75 from center; keep a little margin so we never slam the end of the servo's range.
-    // -1 = negate the aim angle before sending it (set from on-robot testing). +1 = use it as given.
-    public static double AIM_SIGN = -1;
+    // +1 = use the localizer's aim angle as given. Leave at +1: fix a wrong-way turret with DIRECTION.
+    public static double AIM_SIGN = 1;
     public static double MIN_ANGLE_DEG = -145;
     public static double MAX_ANGLE_DEG = 145;
 
     /** Turret degrees from servo position 0 to position 1 (297.5 with the values above). */
     public static double turretRangeDeg() { return SERVO_TRAVEL_DEG * GEAR_RATIO; }
+
     // How fast the turret really turns under load (deg/s). Lower = more careful estimate.
-    public static double MAX_SPEED_DEG_PER_S = 400;
+    public static double MAX_SPEED_DEG_PER_S = 50;
     // Estimate within this of the target counts as "settled" (deg)
     public static double SETTLED_DEG = 1;
 
     // goBILDA RGB indicator light: PWM 500-2500 us, and the color follows the pulse width.
     // Set these from "Product Insight #4" on the product page. Both lights use the same values.
-    public static double LED_ON_POSITION = 0.555;   // color when active (localized / shooting)
+    public static double LED_ON_POSITION = 0.611;   // color when active (localized / shooting) = Blue
     public static double LED_OFF_POSITION = 0.277;  // color when inactive
 
     private final ServoImplEx servoA;
@@ -58,7 +59,8 @@ public class Turret {
     private final ServoImplEx led1;
     private final ServoImplEx led2;
 
-    private double commandedAngle = 0; // rad, where we told the servos to go
+    private double aimTarget = 0;      // rad, where the localizer wants the turret (may be far away)
+    private double commandedAngle = 0; // rad, where we are currently telling the servos to go (slews toward aimTarget)
     private double estimatedAngle = 0; // rad, where we think the turret is right now
     private long lastUpdateNs = 0;
 
@@ -93,20 +95,26 @@ public class Turret {
      * Angles it can't reach are handled by reachableAngle().
      */
     public void aimAt(double targetAngle) {
-        // AIM_SIGN = -1 negates the target the localizer asks for (on the robot it aimed the wrong way).
-        commandedAngle = reachableAngle(AIM_SIGN * targetAngle);
-        setPosition(angleToPosition(commandedAngle));
+        // AIM_SIGN = -1 would negate the target the localizer asks for. Should stay +1.
+        aimTarget = reachableAngle(AIM_SIGN * targetAngle);
     }
 
     /**
-     * Call ONCE per loop, BEFORE the localizer: moves the angle estimate toward the commanded angle,
-     * no faster than the servos can really turn.
+     * Call ONCE per loop, BEFORE the localizer. Slews the commanded angle toward the aim target at
+     * MAX_SPEED_DEG_PER_S, sends that to the servos, and moves the angle estimate after it.
      */
     public void update() {
         long now = System.nanoTime();
         double dt = (lastUpdateNs == 0) ? 0 : (now - lastUpdateNs) / 1e9;
         lastUpdateNs = now;
         if (dt > 0.2) dt = 0.2; // a long pause (init, lag spike) shouldn't teleport the estimate
+
+        // Rate-limit the command itself: the servos get the true speed limit, not a jump to the target.
+        double cmdStep = Math.toRadians(MAX_SPEED_DEG_PER_S) * dt;
+        double toTarget = aimTarget - commandedAngle;
+        if (Math.abs(toTarget) <= cmdStep) commandedAngle = aimTarget;
+        else commandedAngle += Math.signum(toTarget) * cmdStep;
+        setPosition(angleToPosition(commandedAngle));
 
         double maxStep = Math.toRadians(MAX_SPEED_DEG_PER_S) * dt;
         double left = commandedAngle - estimatedAngle; // NOT wrapped: the turret can't spin through its limits

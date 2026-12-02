@@ -24,10 +24,12 @@ android {
         jniLibs.useLegacyPackaging true
     }
 
-    // Pedro code only builds while tuning (pedroAutoTune=true); normally the hub runs without it
+    // Pedro Constants/PoseStorage always build (autons need them). Only the AutoTune tuners
+    // need the tuning library, so leave them out unless pedroAutoTune=true.
     if (findProperty('pedroAutoTune') != 'true') {
         sourceSets.main.java {
-            exclude '**/pedro/**'
+            exclude '**/pedro/Tuning.java'
+            exclude '**/pedro/procedures/**'
         }
     }
 }

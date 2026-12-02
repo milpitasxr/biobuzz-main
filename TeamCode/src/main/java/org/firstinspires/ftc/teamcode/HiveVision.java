@@ -35,8 +35,12 @@ import java.util.Map;
 public class HiveVision {
 
     // ---------------- Tunables ----------------
-    // A tag's averaged height within this of HiveTag's high.z / low.z counts as HIGH / LOW (mm)
-    public static double HEIGHT_TOLERANCE = 100;
+    // Measured heights (mm, from the camera on the robot) for a cell tipped HIGH / LOW.
+    // These replace HiveTag's CAD z values for state checks, since the camera measures ~240 mm higher.
+    public static double MEASURED_HIGH_MM = 1500;
+    public static double MEASURED_LOW_MM = 1000;
+    // An averaged height within this of MEASURED_HIGH_MM / MEASURED_LOW_MM counts as HIGH / LOW (mm)
+    public static double HEIGHT_TOLERANCE = 75;
     // Clean height readings averaged per tag before its state updates
     public static int HEIGHT_FRAMES = 50;
     public static double HEIGHT_MIN_SPREAD = 20; // mm, see RobustAverager
@@ -49,7 +53,7 @@ public class HiveVision {
     // Lens height above the floor (mm) and how far the lens is tilted UP from horizontal (deg).
     // When the turret turns, neither of these changes, so they're all we need to get height + flat distance.
     public static double CAMERA_HEIGHT_MM = 290;
-    public static double CAMERA_PITCH_DEG = 31.822;
+    public static double CAMERA_PITCH_DEG = 45;
     // Camera space +x points RIGHT (Limelight docs). We want +left, so flip it.
     // Check on the bench: move a tag to the camera's left, "left" should go UP. If not, set to +1.
     public static double SIDE_SIGN = -1;
@@ -109,8 +113,8 @@ public class HiveVision {
 
             // 3. Lock on only if it's settled AND this frame's height agrees (catches a tip that just started)
             State st = stateOf(tag.id);
-            if (st == State.HIGH && near(s.height, tag.high.z)) s.fieldPos = tag.high;
-            else if (st == State.LOW && near(s.height, tag.low.z)) s.fieldPos = tag.low;
+            if (st == State.HIGH && near(s.height, MEASURED_HIGH_MM)) s.fieldPos = tag.high;
+            else if (st == State.LOW && near(s.height, MEASURED_LOW_MM)) s.fieldPos = tag.low;
             else continue;
             locked.add(s);
         }
@@ -227,9 +231,9 @@ public class HiveVision {
         double height = avg.average();
         avg.clear();
 
-        if (near(height, s.tag.high.z))     state.put(id, State.HIGH);
-        else if (near(height, s.tag.low.z)) state.put(id, State.LOW);
-        else                                state.put(id, State.TIPPING);
+        if (near(height, MEASURED_HIGH_MM))     state.put(id, State.HIGH);
+        else if (near(height, MEASURED_LOW_MM)) state.put(id, State.LOW);
+        else                                    state.put(id, State.TIPPING);
 
         Double last = lastAverage.put(id, height); // put() hands back the old value
         int dir = 0;

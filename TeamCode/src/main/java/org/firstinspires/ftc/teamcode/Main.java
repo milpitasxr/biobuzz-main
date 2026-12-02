@@ -53,6 +53,24 @@ public class Main extends OpMode {
         shoot = new Shooter(this, xbox);    // gamepad1 dpad right = flywheel on/off
     }
 
+    /** Before START: pick the alliance (gamepad1). Red aims at RED_SCORE, blue at BLUE_SCORE. */
+    @Override
+    public void init_loop() {
+        xbox.update();
+        if (xbox.edge.get("b") == 1) localizer.RED_ALLIANCE = true;          // B is red
+        if (xbox.edge.get("x") == 1) localizer.RED_ALLIANCE = false;         // X is blue
+        localizer.chooseTarget();
+
+        telemetry.addData("ALLIANCE", "%s   (gamepad1: B = red, X = blue)", localizer.RED_ALLIANCE ? "RED" : "BLUE");
+        telemetry.addData("Aiming at", localizer.targetName());
+        telemetry.update();
+    }
+
+    @Override
+    public void start() {
+        localizer.chooseTarget(); // lock in the init choice (also picks up Panels edits made during init)
+    }
+
     @Override
     public void loop() {
         // Read once per loop to update shi
@@ -65,7 +83,7 @@ public class Main extends OpMode {
         // so the camera looks where the driver points the robot.
         boolean poseIsReal = localize.isLocalized() || localize.startedFromAuto;
         turret.aimAt(poseIsReal ? localizeOut[localizer.TURRET_ANGLE] : 0);
-        turret.setLeds(localize.isLocalized(), false);
+        turret.setLeds(localize.isLocalized(), shoot.runFlywheel);
         getBatVolts();
 
         // update da subsystems

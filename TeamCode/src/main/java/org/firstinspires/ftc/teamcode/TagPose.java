@@ -19,7 +19,7 @@ import java.util.List;
  *                 -> level it with the lens pitch + height -> forward, left, height above floor (mm)
  *   2. pickSpot() which of the tag's two field spots (HIGH / LOW) it's at, from the measured height
  *   3. keep the 2 CLOSEST tags (biggest target area)
- *   4. solve()    camera heading from the line between the 2 tags, camera x/y from both tags
+ *   4. solve()    camera x/y from the tags, using the heading it is given (Pinpoint + turret)
  *
  * Units: mm and radians. Field: origin = HIVE center on the floor, +y = blue, heading 0 = +x, CCW positive.
  */
@@ -32,8 +32,6 @@ public class TagPose {
     // Camera space +x is RIGHT; we want +left. Bench check: tag moves to camera's left -> "left" goes UP.
     public static double SIDE_SIGN = -1;
     public static int TAGS_USED = 2;                 // closest N tags used per frame
-    // The 2 tags must be at least this far apart on the field (mm) to trust a heading from them
-    public static double MIN_TAG_SPREAD_MM = 80;
 
     /** One HIVE tag in this frame. */
     public static class Seen {
@@ -58,8 +56,7 @@ public class TagPose {
     private List<Seen> used = new ArrayList<>();
 
     // Result of the last solve()
-    public double cameraX, cameraY, cameraHeading; // mm, mm, rad (field)
-    public boolean headingFromTags;                // true = heading came from 2 tags, false = from the fallback
+    public double cameraX, cameraY, cameraHeading; // mm, mm, rad (field). Heading = what solve() was given.
 
     /** Step 1-3. Pass null when there's no new frame (clears everything). */
     public void update(LLResult frame) {
@@ -86,27 +83,13 @@ public class TagPose {
     }
 
     /**
-     * Step 4. Where the camera is and which way it faces, on the field.
-     * @param fallbackHeading camera heading to use if 2 tags can't give one (Pinpoint heading + turret angle)
+     * Step 4. Where the camera is on the field. Heading is NOT measured from tags: it's given.
+     * @param cameraHeading camera heading on the field (rad) = Pinpoint heading + turret angle
      * @return false if no tags were used this frame
      */
-    public boolean solve(double fallbackHeading) {
+    public boolean solve(double cameraHeading) {
         if (used.isEmpty()) return false;
-
-        // Heading: the line A->B points one way on the field and another way in the camera's view.
-        // The difference is which way the camera faces.
-        headingFromTags = false;
-        cameraHeading = fallbackHeading;
-        if (used.size() >= 2) {
-            Seen a = used.get(0), b = used.get(1);
-            double fieldDx = b.spot.x - a.spot.x, fieldDy = b.spot.y - a.spot.y;
-            if (Math.hypot(fieldDx, fieldDy) >= MIN_TAG_SPREAD_MM) {
-                double onField = Math.atan2(fieldDy, fieldDx);
-                double inCamera = Math.atan2(b.left - a.left, b.forward - a.forward);
-                cameraHeading = localizer.normalize(onField - inCamera);
-                headingFromTags = true;
-            }
-        }
+        this.cameraHeading = cameraHeading;
 
         // Position: camera = tag's field spot - (camera->tag, turned into field directions). Average the tags.
         double sumX = 0, sumY = 0;

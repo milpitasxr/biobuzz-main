@@ -25,23 +25,29 @@ import org.firstinspires.ftc.teamcode.Helper.RobustAverager;
 public class localizer {
 
     // ---------------- Tunables (live in Panels: localizer) ----------------
-    public static boolean RED_ALLIANCE = false; // only the Drivetrain uses this right now
+    // Alliance + which of its 2 CELLs to aim at. Picked on gamepad1 during INIT (see Main.init_loop),
+    // then chooseTarget() sets TARGET. Localization itself uses every HIVE tag either way.
+    public static boolean RED_ALLIANCE = true;
+    // true = the alliance's SCORE cell (red -> RED_SCORE, blue -> BLUE_SCORE). false = its AUDIENCE cell.
+    // Not on the gamepad: auto cell choice (HiveVision) can set this later.
+    public static boolean AIM_AT_SCORE = true;
 
     // Pinpoint pod setup (copied from pedro/Constants.java localizerConfig, inches)
     public static double X_POD_OFFSET_IN = 4.025702288770301;
     public static double Y_POD_OFFSET_IN = -2.234779868538924;
     public static GoBildaPinpointDriver.GoBildaOdometryPods POD_TYPE = GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD;
     public static GoBildaPinpointDriver.EncoderDirection X_POD_DIRECTION = GoBildaPinpointDriver.EncoderDirection.REVERSED;
-    public static GoBildaPinpointDriver.EncoderDirection Y_POD_DIRECTION = GoBildaPinpointDriver.EncoderDirection.REVERSED;
+    public static GoBildaPinpointDriver.EncoderDirection Y_POD_DIRECTION = GoBildaPinpointDriver.EncoderDirection.REVERSED; // checked on the field
 
     // Camera corrections to the Pinpoint
     public static int POSE_SAMPLES = 50;                  // clean frames averaged before correcting the Pinpoint
     public static double POSITION_MIN_SPREAD = 30;        // mm, outlier window floor (see RobustAverager)
-    public static double HEADING_MIN_SPREAD_DEG = 2;      // deg, outlier window floor
     public static double MAX_POSITION_FIX = 200;          // mm, bigger corrections are ignored
-    public static double MAX_HEADING_FIX_DEG = 15;        // deg, bigger corrections are ignored
     public static boolean ALLOW_FIRST_FIX = true;         // the very first correction skips those limits
     public static double MAX_FRAME_AGE_MS = 100;          // ignore Limelight frames older than this
+    // HEADING comes ONLY from the Pinpoint (the camera never changes it), so it must be right from the start.
+    // TeleOp without Auto: point the robot this way at init (deg, 0 = facing +x, 180 = facing -x, CCW +).
+    public static double START_HEADING_DEG = 0;
 
     // Where the turret's spin axis is, from the robot center (mm, +x = robot forward, +y = robot left)
     public static double TURRET_X = 34.519495;
@@ -58,7 +64,40 @@ public class localizer {
     public static Goal RED_AUDIENCE  = new Goal(-489.79, -323.67, 34, 35, 36, 37);
 
     // What we aim at. Fixed for now (goal choice is disconnected).
-    public static Goal TARGET = BLUE_SCORE;
+    public static Goal TARGET = RED_SCORE;
+
+    /** Sets TARGET from RED_ALLIANCE + AIM_AT_SCORE. */
+    public static void chooseTarget() {
+        if (RED_ALLIANCE) TARGET = AIM_AT_SCORE ? RED_SCORE : RED_AUDIENCE;
+        else              TARGET = AIM_AT_SCORE ? BLUE_SCORE : BLUE_AUDIENCE;
+    }
+
+    /** A cell counts as tipped HIGH when at least 2 of its 4 tags read HIGH. */
+    boolean cellIsHigh(Goal cell) {
+        int high = 0;
+        for (int id : cell.tagIds) {
+            if (vision.stateOf(id) == HiveVision.State.HIGH) high++;
+        }
+        return high >= 2;
+    }
+
+    /**
+     * Our alliance's cell that is tipped HIGH becomes TARGET. If neither is HIGH right now, TARGET is
+     * left alone, so a passing TIPPING reading doesn't flip the aim back and forth.
+     */
+    void updateTargetFromTips() {
+        Goal score = RED_ALLIANCE ? RED_SCORE : BLUE_SCORE;
+        Goal audience = RED_ALLIANCE ? RED_AUDIENCE : BLUE_AUDIENCE;
+        if (cellIsHigh(score)) TARGET = score;
+        else if (cellIsHigh(audience)) TARGET = audience;
+    }
+
+    /** "RED AUDIENCE", "BLUE SCORE", ... for telemetry. */
+    public static String targetName() {
+        String cell = (TARGET == RED_SCORE || TARGET == BLUE_SCORE) ? "SCORE" : "AUDIENCE";
+        return (RED_ALLIANCE ? "RED " : "BLUE ") + cell
+                + " (tags " + TARGET.tagIds[0] + "-" + TARGET.tagIds[TARGET.tagIds.length - 1] + ")";
+    }
 
     /** Something we aim the turret at: an aim point plus the 4 AprilTags on that CELL. */
     public static class Goal {
@@ -82,6 +121,8 @@ public class localizer {
     GoBildaPinpointDriver pinpoint;
     Limelight3A limelight;
     public TagPose tags = new TagPose();
+    // Per-tag HIGH / LOW / TIPPING state, used to pick which alliance cell is the target
+    public HiveVision vision = new HiveVision();
 
     // ---------------- State ----------------
     double turretAngle = 0;       // turret angle relative to robot forward (rad)
@@ -95,9 +136,8 @@ public class localizer {
 
     RobustAverager errX = new RobustAverager(POSE_SAMPLES, POSITION_MIN_SPREAD);
     RobustAverager errY = new RobustAverager(POSE_SAMPLES, POSITION_MIN_SPREAD);
-    RobustAverager errHeading = new RobustAverager(POSE_SAMPLES, Math.toRadians(HEADING_MIN_SPREAD_DEG));
-    boolean positionFixedOnce = false, headingFixedOnce = false;
-    double frameShift = 0; // see takeFrameShift()
+    boolean positionFixedOnce = false;
+    double frameShift = 0; // see takeFrameShift(); stays 0 now that the camera never changes heading
     public boolean startedFromAuto = false;
 
     /** @param lime the Limelight, or null to run on the Pinpoint alone */
@@ -130,6 +170,8 @@ public class localizer {
         // 1. Camera on the field, from the 2 closest tags (new frames only)
         LLResult frame = (limelight == null) ? null : newFrame();
         tags.update(frame);
+        vision.update(frame);      // tip states (null frame just clears this loop's tags)
+        updateTargetFromTips();   // the alliance cell tipped HIGH is the one we aim at
         cameraPoseValid = false;
         if (frame != null && tags.solve(pose[2] + turretAngle)) {
             // 2. camera -> turret -> robot -> world
@@ -140,7 +182,7 @@ public class localizer {
             cameraPoseValid = true;
 
             // 3. Correct the Pinpoint with it
-            if (turretSettled && applyLimelightFixes) pose = correct(pose, robot, tags.headingFromTags);
+            if (turretSettled && applyLimelightFixes) pose = correct(pose, robot);
         }
         output[X] = pose[0];
         output[Y] = pose[1];
@@ -197,12 +239,11 @@ public class localizer {
     /**
      * Averages (camera robot pose - Pinpoint) over POSE_SAMPLES clean frames, then nudges the Pinpoint.
      * Averaging the ERROR (not the pose) keeps it right while the robot drives.
-     * Heading is only corrected from frames where 2 tags gave the heading (1 tag borrows the Pinpoint's).
+     * Position only: heading is the Pinpoint's and is never changed here.
      */
-    private double[] correct(double[] pin, double[] robot, boolean headingFromTags) {
+    private double[] correct(double[] pin, double[] robot) {
         errX.add(robot[0] - pin[0]);
         errY.add(robot[1] - pin[1]);
-        if (headingFromTags) errHeading.add(normalize(robot[2] - pin[2]));
 
         if (errX.isReady() && errY.isReady()) {
             double fixX = errX.average();
@@ -218,25 +259,12 @@ public class localizer {
                 positionFixedOnce = true;
             }
         }
-
-        if (errHeading.isReady()) {
-            double fix = errHeading.average();
-            errHeading.clear();
-            boolean small = Math.abs(fix) <= Math.toRadians(MAX_HEADING_FIX_DEG);
-            if (small || (ALLOW_FIRST_FIX && !headingFixedOnce)) {
-                pin[2] = normalize(pin[2] + fix);
-                pinpoint.setHeading(pin[2], AngleUnit.RADIANS);
-                headingFixedOnce = true;
-                // Big first fix without an Auto pose = we started in a made-up frame (e.g. 0,0,0), not drift
-                if (!small && !startedFromAuto) frameShift += fix;
-            }
-        }
         return pin;
     }
 
-    /** True once the camera has corrected both position and heading at least once. */
+    /** True once the camera has corrected the position at least once (heading is always the Pinpoint's). */
     public boolean isLocalized() {
-        return positionFixedOnce && headingFixedOnce;
+        return positionFixedOnce;
     }
 
     /** Robot heading right now (rad), straight from the Pinpoint. Used at init before update() runs. */
@@ -260,9 +288,7 @@ public class localizer {
         pinpoint.setPosition(new Pose2D(DistanceUnit.MM, x, y, AngleUnit.RADIANS, heading));
         errX.clear();
         errY.clear();
-        errHeading.clear();
         positionFixedOnce = false;
-        headingFixedOnce = false;
         startedFromAuto = false;
     }
 
@@ -282,12 +308,28 @@ public class localizer {
         pinpoint.setEncoderResolution(POD_TYPE);
         pinpoint.setEncoderDirections(X_POD_DIRECTION, Y_POD_DIRECTION);
 
-        Pose2D start = new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.RADIANS, 0);
+        Pose2D start = new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, START_HEADING_DEG);
         if (PoseStorage.isRecent()) {
             start = PoseStorage.currentPose;
             startedFromAuto = true;
         }
-        pinpoint.setPosition(start);
+        // The Pinpoint keeps its pose between OpModes while powered, and can ignore a setPosition sent right
+        // after setup. So: zero it + recalibrate the IMU (robot must be STILL), wait for that, then set the
+        // start pose and check it took.
+        pinpoint.resetPosAndIMU();
+        sleepMs(400);
+        for (int tries = 0; tries < 5; tries++) {
+            pinpoint.setPosition(start);
+            sleepMs(50);
+            pinpoint.update();
+            double headingError = normalize(pinpoint.getHeading(AngleUnit.RADIANS) - start.getHeading(AngleUnit.RADIANS));
+            if (Math.abs(pinpoint.getPosX(DistanceUnit.MM) - start.getX(DistanceUnit.MM)) < 5
+                    && Math.abs(headingError) < Math.toRadians(1)) break;
+        }
+    }
+
+    private static void sleepMs(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
     // =====================================================================
@@ -296,12 +338,13 @@ public class localizer {
 
     /** Everything to watch while testing (mm, degrees). Doesn't call telemetry.update(). */
     public void addTelemetry(Telemetry t) {
+        t.addData("Target", targetName());
+        t.addData("Pinpoint status", pinpoint.getDeviceStatus());
         t.addData("Pose x / y (mm)", "%.0f / %.0f", output[X], output[Y]);
         t.addData("Heading (deg)", "%.1f", Math.toDegrees(output[HEADING]));
         if (cameraPoseValid) {
             t.addData("Camera says robot x / y (mm)", "%.0f / %.0f", cameraRobotX, cameraRobotY);
-            t.addData("Camera says heading (deg)", "%.1f  %s", Math.toDegrees(cameraRobotHeading),
-                    tags.headingFromTags ? "(from 2 tags)" : "(1 tag: Pinpoint heading)");
+            t.addData("Camera sees tags", tags.usedTags().size());
         } else {
             t.addData("Camera says", "-- no tags this frame");
         }
@@ -310,15 +353,14 @@ public class localizer {
             used.append(String.format("%d(%s %.0fmm) ", s.tag.id, s.spot == s.tag.high ? "H" : "L", s.height));
         }
         t.addData("Tags seen / used", "%d / %s", tags.seenTags().size(), used.length() == 0 ? "-" : used.toString());
-        t.addData("Localized", "%s  (pos %s, heading %s)%s", isLocalized(),
-                positionFixedOnce ? "fixed" : "waiting", headingFixedOnce ? "fixed" : "waiting",
+        t.addData("Localized", "%s  (heading: Pinpoint only)%s", isLocalized(),
                 startedFromAuto ? "  [pose from Auto]" : "");
 //        t.addData("Samples", "x/y %d/%d  heading %d/%d%s",
-//                Math.min(errX.count(), errY.count()), POSE_SAMPLES, errHeading.count(), POSE_SAMPLES,
+//                Math.min(errX.count(), errY.count()), POSE_SAMPLES,
 //                turretSettled ? "" : "  [turret moving, paused]");
         t.addData("Turret target (deg)", "%.1f", Math.toDegrees(output[TURRET_ANGLE]));
         t.addData("Distance turret -> aim (mm)", "%.0f", output[DISTANCE]);
-        t.addData("LL lens -> target tags (mm)", output[LL_DISTANCE] < 0 ? "-- not in view" : String.format("%.0f", output[LL_DISTANCE]));
+//        t.addData("LL lens -> target tags (mm)", output[LL_DISTANCE] < 0 ? "-- not in view" : String.format("%.0f", output[LL_DISTANCE]));
     }
 
     // Helpers
