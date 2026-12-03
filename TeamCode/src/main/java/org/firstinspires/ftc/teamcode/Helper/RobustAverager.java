@@ -53,6 +53,20 @@ public class RobustAverager {
         return values.isEmpty() ? 0 : sum / values.size();
     }
 
+    /** Middle of the values collected so far. Safe to read before isReady(): one bad frame can't drag it. */
+    public double median() {
+        return median(values);
+    }
+
+    /** Standard deviation of the values kept (how much they still disagree after outliers are removed). */
+    public double spread() {
+        int n = values.size();
+        if (n < 2) return 0;
+        double mean = average(), sumSq = 0;
+        for (double v : values) sumSq += (v - mean) * (v - mean);
+        return Math.sqrt(sumSq / (n - 1));
+    }
+
     public void clear() {
         values.clear();
     }

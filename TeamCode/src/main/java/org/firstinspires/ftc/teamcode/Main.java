@@ -75,6 +75,8 @@ public class Main extends OpMode {
     public void loop() {
         // Read once per loop to update shi
         xbox.update();
+        // gamepad1 START: zero the Pinpoint + recalibrate its IMU. Robot must be STILL (~0.5 s freeze).
+        if (xbox.edge.get("start") == 1) localize.resetPinpointAndImu();
         // Turret first: the localizer needs to know where the camera (on the turret) is pointing
         turret.update();
         // robotX, robotY, robotHeading, turretTargetHeading, distanceToGoal
