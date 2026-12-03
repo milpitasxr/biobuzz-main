@@ -59,9 +59,11 @@ public class Shooter {
     public static final double HOOD_MIN_US = 1371;
     public static final double HOOD_MAX_US = 2239;
 
-    // Hood command in microseconds, between HOOD_MIN_US and HOOD_MAX_US
-    public static double hoodAng = 1371;
-    public static double Vel = 1400;
+    // ONE constant shot for every position (Auto launch spots are all the same distance from their cell).
+    // Hood command in microseconds, between HOOD_MIN_US (1371) and HOOD_MAX_US (2239)
+    public static double hoodAng = 2239;
+    // Flywheel target speed, ticks/sec
+    public static double Vel = 950;
 
 
     public Shooter(OpMode opMode, GamepadHelper gamepadHelper){
@@ -86,6 +88,11 @@ public class Shooter {
         double rawVelocity = shooter1.getVelocity();  // ticks per second
         filteredVelocity = VELOCITY_FILTER * filteredVelocity + (1 - VELOCITY_FILTER) * rawVelocity;
         op.telemetry.addData("Raw velocity", "%.0f", rawVelocity);
+        return filteredVelocity;
+    }
+
+    /** Smoothed flywheel speed (ticks/sec) from the last updateShooter() call. Auto uses it to wait for spin-up. */
+    public double getMeasuredVelocity(){
         return filteredVelocity;
     }
 

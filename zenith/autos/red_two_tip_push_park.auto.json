@@ -1,0 +1,315 @@
+{
+  "$schema": "https://libraries.horizon36596.org/zenith/schema/v1/auto.json",
+  "formatVersion": 4,
+  "name": "red_two_tip_push_park",
+  "description": "Imported from a Pedro Pathing Visualizer project (project version 1.5.0).",
+  "alliance": "RED",
+  "start": {
+    "pose": {
+      "xIn": -15.75,
+      "yIn": -61.75,
+      "headingRad": 1.5708,
+      "provenance": "CARRIED OVER (Pedro Visualizer import)"
+    }
+  },
+  "steps": [
+    {
+      "id": "preloadLaunch",
+      "kind": "path",
+      "segments": [
+        {
+          "kind": "line",
+          "from": {
+            "xIn": -15.75,
+            "yIn": -61.75,
+            "provenance": "CARRIED OVER (Pedro Visualizer import)"
+          },
+          "to": {
+            "xIn": -15.75,
+            "yIn": -50.25,
+            "provenance": "CARRIED OVER (Pedro Visualizer import)"
+          }
+        }
+      ],
+      "heading": {
+        "mode": "linear",
+        "fromRad": 1.5708,
+        "toRad": 1.4835
+      },
+      "notes": "Pedro Visualizer path \"Preload launch\"."
+    },
+    {
+      "id": "wait1",
+      "kind": "wait",
+      "seconds": 2,
+      "notes": "Pedro Visualizer wait \"Launch 1: feed preloads (lights blue)\"."
+    },
+    {
+      "id": "gardenPickup",
+      "kind": "path",
+      "segments": [
+        {
+          "kind": "bezier",
+          "from": "current",
+          "control": [
+            {
+              "xIn": -40.75,
+              "yIn": -49.75,
+              "provenance": "CARRIED OVER (Pedro Visualizer import)"
+            },
+            {
+              "xIn": -62.25,
+              "yIn": -44.75,
+              "provenance": "CARRIED OVER (Pedro Visualizer import)"
+            }
+          ],
+          "to": {
+            "xIn": -62.25,
+            "yIn": -59.75,
+            "provenance": "CARRIED OVER (Pedro Visualizer import)"
+          }
+        }
+      ],
+      "heading": {
+        "mode": "piecewise",
+        "ranges": [
+          {
+            "startT": 0,
+            "endT": 0.7,
+            "heading": {
+              "mode": "linear",
+              "fromRad": 1.4835,
+              "toRad": -1.5708
+            }
+          },
+          {
+            "startT": 0.7,
+            "endT": 1,
+            "heading": {
+              "mode": "constant",
+              "headingRad": -1.5708
+            }
+          }
+        ]
+      },
+      "notes": "Pedro Visualizer path \"Garden pickup\"."
+    },
+    {
+      "id": "wait2",
+      "kind": "wait",
+      "seconds": 0.8,
+      "notes": "Pedro Visualizer wait \"Intake wait (lights green)\"."
+    },
+    {
+      "id": "gardenToSecondLaunch",
+      "kind": "path",
+      "segments": [
+        {
+          "kind": "bezier",
+          "from": "current",
+          "control": [
+            {
+              "xIn": -36.75,
+              "yIn": -36.75,
+              "provenance": "CARRIED OVER (Pedro Visualizer import)"
+            },
+            {
+              "xIn": -28.75,
+              "yIn": 7.25,
+              "provenance": "CARRIED OVER (Pedro Visualizer import)"
+            },
+            {
+              "xIn": -65.75,
+              "yIn": 52.25,
+              "provenance": "CARRIED OVER (Pedro Visualizer import)"
+            }
+          ],
+          "to": {
+            "xIn": -15.75,
+            "yIn": 50.25,
+            "provenance": "CARRIED OVER (Pedro Visualizer import)"
+          }
+        }
+      ],
+      "heading": {
+        "mode": "linear",
+        "fromRad": -1.5708,
+        "toRad": -1.4835
+      },
+      "notes": "Pedro Visualizer path \"Garden to second launch\"."
+    },
+    {
+      "id": "wait3",
+      "kind": "wait",
+      "seconds": 2,
+      "notes": "Pedro Visualizer wait \"Launch 2: feed (lights blue)\"."
+    },
+    {
+      "id": "toSecondFlower",
+      "kind": "path",
+      "segments": [
+        {
+          "kind": "line",
+          "from": "current",
+          "to": {
+            "xIn": -23.55,
+            "yIn": 43.25,
+            "provenance": "CARRIED OVER (Pedro Visualizer import)"
+          }
+        }
+      ],
+      "heading": {
+        "mode": "linear",
+        "fromRad": -1.4835,
+        "toRad": 1.5708
+      },
+      "notes": "Pedro Visualizer path \"To second flower\"."
+    },
+    {
+      "id": "intakeSecondFlower",
+      "kind": "path",
+      "segments": [
+        {
+          "kind": "line",
+          "from": "current",
+          "to": {
+            "xIn": -23.55,
+            "yIn": 50.75,
+            "provenance": "CARRIED OVER (Pedro Visualizer import)"
+          }
+        }
+      ],
+      "heading": {
+        "mode": "constant",
+        "headingRad": 1.5708
+      },
+      "notes": "Pedro Visualizer path \"Intake second flower\"."
+    },
+    {
+      "id": "wait4",
+      "kind": "wait",
+      "seconds": 0.8,
+      "notes": "Pedro Visualizer wait \"Intake wait (lights green)\"."
+    },
+    {
+      "id": "backOffSecondFlower",
+      "kind": "path",
+      "segments": [
+        {
+          "kind": "line",
+          "from": "current",
+          "to": {
+            "xIn": -23.55,
+            "yIn": 43.25,
+            "provenance": "CARRIED OVER (Pedro Visualizer import)"
+          }
+        }
+      ],
+      "heading": {
+        "mode": "constant",
+        "headingRad": 1.5708
+      },
+      "notes": "Pedro Visualizer path \"Back off second flower\"."
+    },
+    {
+      "id": "backToSecondLaunch",
+      "kind": "path",
+      "segments": [
+        {
+          "kind": "line",
+          "from": "current",
+          "to": {
+            "xIn": -15.75,
+            "yIn": 50.25,
+            "provenance": "CARRIED OVER (Pedro Visualizer import)"
+          }
+        }
+      ],
+      "heading": {
+        "mode": "linear",
+        "fromRad": 1.5708,
+        "toRad": -1.4835
+      },
+      "notes": "Pedro Visualizer path \"Back to second launch\"."
+    },
+    {
+      "id": "wait5",
+      "kind": "wait",
+      "seconds": 2,
+      "notes": "Pedro Visualizer wait \"Launch 3: feed (lights blue)\"."
+    },
+    {
+      "id": "downTheHiveSLeftSide",
+      "kind": "path",
+      "segments": [
+        {
+          "kind": "bezier",
+          "from": "current",
+          "control": [
+            {
+              "xIn": -40.75,
+              "yIn": 53.25,
+              "provenance": "CARRIED OVER (Pedro Visualizer import)"
+            },
+            {
+              "xIn": -40.75,
+              "yIn": 39.25,
+              "provenance": "CARRIED OVER (Pedro Visualizer import)"
+            }
+          ],
+          "to": {
+            "xIn": -40.75,
+            "yIn": -8.75,
+            "provenance": "CARRIED OVER (Pedro Visualizer import)"
+          }
+        }
+      ],
+      "heading": {
+        "mode": "linear",
+        "fromRad": -1.4835,
+        "toRad": -1.5708
+      },
+      "notes": "Pedro Visualizer path \"Down the hive's left side\"."
+    },
+    {
+      "id": "acrossToPushLine",
+      "kind": "path",
+      "segments": [
+        {
+          "kind": "line",
+          "from": "current",
+          "to": {
+            "xIn": -59.75,
+            "yIn": -5.75,
+            "provenance": "CARRIED OVER (Pedro Visualizer import)"
+          }
+        }
+      ],
+      "heading": {
+        "mode": "constant",
+        "headingRad": -1.5708
+      },
+      "notes": "Pedro Visualizer path \"Across to push line\"."
+    },
+    {
+      "id": "pushPartnerAndPark",
+      "kind": "path",
+      "segments": [
+        {
+          "kind": "line",
+          "from": "current",
+          "to": {
+            "xIn": -59.75,
+            "yIn": 21.25,
+            "provenance": "CARRIED OVER (Pedro Visualizer import)"
+          }
+        }
+      ],
+      "heading": {
+        "mode": "constant",
+        "headingRad": -1.5708
+      },
+      "notes": "Pedro Visualizer path \"Push partner and park\"."
+    }
+  ]
+}

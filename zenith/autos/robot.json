@@ -1,0 +1,121 @@
+{
+  "$schema": "https://libraries.horizon36596.org/zenith/schema/v1/robot.json",
+  "formatVersion": 1,
+  "name": "BioBuzz robot (RedTipPushPark)",
+  "frame": {
+    "forward": "+x",
+    "left": "+y",
+    "headingZero": "+x",
+    "headingPositive": "ccw"
+  },
+  "footprint": {
+    "startIn": {
+      "lengthIn": 16,
+      "widthIn": 16,
+      "provenance": "PLACEHOLDER: rLength / rWidth from the team's Pedro Visualizer save; measure the real robot"
+    },
+    "expandedIn": {
+      "lengthIn": 16,
+      "widthIn": 16,
+      "provenance": "PLACEHOLDER: same as the start size until measured"
+    },
+    "centreOfRotationIn": {
+      "xIn": 0,
+      "yIn": 0,
+      "provenance": "PLACEHOLDER: the middle of the frame"
+    }
+  },
+  "heightIn": {
+    "value": 18,
+    "provenance": "PLACEHOLDER: not measured"
+  },
+  "kinematics": {
+    "maxForwardVelInPerS": {
+      "value": 71.48397212319051,
+      "provenance": "MEASURED: maxAchievableForwardVelocity from TeamCode/.../pedro/Constants.java (Pedro tuner)"
+    },
+    "maxStrafeVelInPerS": {
+      "value": 58.50370691567967,
+      "provenance": "MEASURED: maxAchievableStrafeVelocity from TeamCode/.../pedro/Constants.java (Pedro tuner)"
+    },
+    "forwardDecelInPerS2": {
+      "value": 44.81327610292135,
+      "provenance": "MEASURED: naturalForwardDeceleration from TeamCode/.../pedro/Constants.java (Pedro tuner)"
+    },
+    "strafeDecelInPerS2": {
+      "value": 87.80751316197522,
+      "provenance": "MEASURED: naturalStrafeDeceleration from TeamCode/.../pedro/Constants.java (Pedro tuner)"
+    },
+    "accelInPerS2": {
+      "value": 44.81327610292135,
+      "provenance": "PLACEHOLDER: same as the forward deceleration until measured"
+    },
+    "maxAngularVelRadPerS": {
+      "value": 3.141592653589793,
+      "provenance": "PLACEHOLDER: aVelocity from the team's Pedro Visualizer save, not measured"
+    },
+    "defaultPathSpeedFraction": {
+      "value": 1.0,
+      "provenance": "SET BY HAND: RedTipPushPark DRIVE_SPEED = 1.0 (no speed limit)"
+    },
+    "follower": {
+      "library": "pedro",
+      "version": "3.0.2",
+      "holdEnd": true,
+      "headingPowerPerRad": {
+        "value": 6.669504938241107,
+        "provenance": "MEASURED: headingFeedback P from TeamCode/.../pedro/Constants.java (Pedro tuner)"
+      },
+      "brakeLinearForwardS": {
+        "value": 0.06684788770012096,
+        "provenance": "MEASURED: linearBrakeCoefficients (forward) from TeamCode/.../pedro/Constants.java (Pedro tuner)"
+      },
+      "brakeQuadraticForwardS2PerIn": {
+        "value": 0.0018603953351207893,
+        "provenance": "MEASURED: quadraticBrakeCoefficients (forward) from TeamCode/.../pedro/Constants.java (Pedro tuner)"
+      },
+      "brakeLinearStrafeS": {
+        "value": 0.04768404457577032,
+        "provenance": "MEASURED: linearBrakeCoefficients (strafe) from TeamCode/.../pedro/Constants.java (Pedro tuner)"
+      },
+      "brakeQuadraticStrafeS2PerIn": {
+        "value": 0.0017974428814184378,
+        "provenance": "MEASURED: quadraticBrakeCoefficients (strafe) from TeamCode/.../pedro/Constants.java (Pedro tuner)"
+      },
+      "headingBrakeLinearS": {
+        "value": 0.0448486031359644,
+        "provenance": "MEASURED: headingBrakeCoefficients (linear) from TeamCode/.../pedro/Constants.java (Pedro tuner)"
+      },
+      "headingBrakeQuadraticS2PerRad": {
+        "value": 0.004608558109582558,
+        "provenance": "MEASURED: headingBrakeCoefficients (quadratic) from TeamCode/.../pedro/Constants.java (Pedro tuner)"
+      }
+    }
+  },
+  "mouths": [
+    {
+      "id": "front",
+      "side": "FRONT",
+      "offsetIn": {
+        "xIn": 7,
+        "yIn": 0
+      },
+      "widthIn": 16,
+      "depthIn": 4,
+      "provenance": "PLACEHOLDER: starter example, one intake across the front of the frame, flush with the front edge"
+    }
+  ],
+  "capacity": {
+    "elementKind": "pollen",
+    "max": 4,
+    "provenance": "SPEC (G407): the most pollen a robot may hold in BIOBUZZ"
+  },
+  "shooter": {
+    "kind": "fixed",
+    "settleS": {
+      "value": 0.25,
+      "provenance": "PLACEHOLDER: starter example, time for the robot to settle before it launches"
+    }
+  },
+  "commands": []
+}

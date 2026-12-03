@@ -1,0 +1,12 @@
+{
+  "$schema": "https://libraries.horizon36596.org/zenith/schema/v1/waypoints.json",
+  "formatVersion": 1,
+  "waypoints": {
+    "start": {
+      "xIn": -15.75,
+      "yIn": -61.75,
+      "headingRad": 1.5707963267948966,
+      "provenance": "SET BY HAND: RedTipPushPark start pose (55, 9, 90 deg in Pedro coordinates)"
+    }
+  }
+}
