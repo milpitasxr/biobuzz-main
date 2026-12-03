@@ -42,19 +42,22 @@ public class localizer {
     // Camera corrections to the Pinpoint
     public static int POSE_SAMPLES = 50;                  // clean frames averaged before correcting the Pinpoint
     public static double POSITION_MIN_SPREAD = 30;        // mm, outlier window floor (see RobustAverager)
-    public static double MAX_POSITION_FIX = 200;          // mm, bigger corrections are ignored
-    public static boolean ALLOW_FIRST_FIX = true;         // the very first correction skips those limits
+    public static double MAX_POSITION_FIX = 75;           // mm, bigger corrections are ignored (was 200)
+    // mm, the 50 frames must AGREE this well (std dev of x and of y, after outliers) or the batch is thrown out.
+    // Applies to EVERY fix, the first one too: a jumpy batch means the average itself can't be trusted.
+    public static double MAX_FIX_SPREAD = 25;
+    public static boolean ALLOW_FIRST_FIX = true;         // the very first correction skips MAX_POSITION_FIX only
     public static double MAX_FRAME_AGE_MS = 100;          // ignore Limelight frames older than this
     // HEADING comes ONLY from the Pinpoint (the camera never changes it), so it must be right from the start.
     // TeleOp without Auto: point the robot this way at init (deg, 0 = facing +x, 180 = facing -x, CCW +).
     public static double START_HEADING_DEG = 0;
 
     // Where the turret's spin axis is, from the robot center (mm, +x = robot forward, +y = robot left)
-    public static double TURRET_X = -34.519495;
+    public static double TURRET_X = -34;
     public static double TURRET_Y = 0;
 
     // Where the Limelight lens is, from the turret axis, when the turret faces robot forward (mm)
-    public static double CAMERA_X = 124.36;
+    public static double CAMERA_X = 137;
     public static double CAMERA_Y = 0;
     // Lens height and pitch live in TagPose (CAMERA_HEIGHT_MM, CAMERA_PITCH_DEG)
     // The 4 CELLs. x, y = AIM POINT (mm), from our CAD table.
@@ -138,6 +141,10 @@ public class localizer {
     RobustAverager errX = new RobustAverager(POSE_SAMPLES, POSITION_MIN_SPREAD);
     RobustAverager errY = new RobustAverager(POSE_SAMPLES, POSITION_MIN_SPREAD);
     boolean positionFixedOnce = false;
+    // Last finished 50-frame average of (camera - Pinpoint), and whether it moved the Pinpoint
+    boolean lastBatchValid = false, lastBatchApplied = false;
+    double lastBatchErrX = 0, lastBatchErrY = 0, lastBatchSpread = 0;
+    String lastBatchWhy = "";
     double frameShift = 0; // see takeFrameShift(); stays 0 now that the camera never changes heading
     public boolean startedFromAuto = false;
 
@@ -248,10 +255,20 @@ public class localizer {
         if (errX.isReady() && errY.isReady()) {
             double fixX = errX.average();
             double fixY = errY.average();
+            lastBatchSpread = Math.max(errX.spread(), errY.spread());
             errX.clear();
             errY.clear();
             boolean small = Math.hypot(fixX, fixY) <= MAX_POSITION_FIX;
-            if (small || (ALLOW_FIRST_FIX && !positionFixedOnce)) {
+            boolean steady = lastBatchSpread <= MAX_FIX_SPREAD;
+            lastBatchValid = true;
+            lastBatchApplied = steady && (small || (ALLOW_FIRST_FIX && !positionFixedOnce));
+            lastBatchWhy = lastBatchApplied ? "applied"
+                    : !steady ? String.format("REJECTED: jumpy, spread %.0f > %.0f", lastBatchSpread, MAX_FIX_SPREAD)
+                    : String.format("REJECTED: fix %.0f > %.0f", Math.hypot(fixX, fixY), MAX_POSITION_FIX);
+            // Once applied, the Pinpoint IS the average, so the remaining error is 0
+            lastBatchErrX = lastBatchApplied ? 0 : fixX;
+            lastBatchErrY = lastBatchApplied ? 0 : fixY;
+            if (lastBatchApplied) {
                 pin[0] += fixX;
                 pin[1] += fixY;
                 pinpoint.setPosX(pin[0], DistanceUnit.MM);
@@ -286,10 +303,29 @@ public class localizer {
     /** Puts the Pinpoint at this pose (mm, rad) and forgets any half-finished camera averages. */
     public void resetPose(double x, double y, double heading) {
         pinpoint.setPosition(new Pose2D(DistanceUnit.MM, x, y, AngleUnit.RADIANS, heading));
-        errX.clear();
-        errY.clear();
+        clearCameraAverages();
         positionFixedOnce = false;
         startedFromAuto = false;
+    }
+
+    /**
+     * Start button: zero the Pinpoint and recalibrate its IMU, then put it at (0, 0, START_HEADING_DEG).
+     * ROBOT MUST BE STILL. Blocks the loop for about half a second (the IMU calibration).
+     * Wherever the robot is now becomes the HIVE center until the camera fixes the position again.
+     */
+    public void resetPinpointAndImu() {
+        resetAndSet(new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, START_HEADING_DEG));
+        clearCameraAverages();
+        positionFixedOnce = false;
+        startedFromAuto = false;
+        PoseStorage.currentPose = null; // don't let an old Auto pose come back on the next init
+    }
+
+    private void clearCameraAverages() {
+        errX.clear();
+        errY.clear();
+        lastBatchValid = false;
+        lastBatchApplied = false;
     }
 
     /** The latest Limelight frame, or null if it's not new, too old, or invalid. */
@@ -313,9 +349,15 @@ public class localizer {
             start = PoseStorage.currentPose;
             startedFromAuto = true;
         }
-        // The Pinpoint keeps its pose between OpModes while powered, and can ignore a setPosition sent right
-        // after setup. So: zero it + recalibrate the IMU (robot must be STILL), wait for that, then set the
-        // start pose and check it took.
+        resetAndSet(start);
+    }
+
+    /**
+     * The Pinpoint keeps its pose between OpModes while powered, and can ignore a setPosition sent right
+     * after a reset. So: zero it + recalibrate the IMU (robot must be STILL), wait for that, then set the
+     * pose and check it took.
+     */
+    private void resetAndSet(Pose2D start) {
         pinpoint.resetPosAndIMU();
         sleepMs(400);
         for (int tries = 0; tries < 5; tries++) {
@@ -342,12 +384,23 @@ public class localizer {
         t.addData("Pinpoint status", pinpoint.getDeviceStatus());
         t.addData("Pose x / y (mm)", "%.0f / %.0f", output[X], output[Y]);
         t.addData("Heading (deg)", "%.1f", Math.toDegrees(output[HEADING]));
-        if (cameraPoseValid) {
-            t.addData("Camera says robot x / y (mm)", "%.0f / %.0f", cameraRobotX, cameraRobotY);
-            t.addData("Camera sees tags", tags.usedTags().size());
+        // Camera AVERAGE, not one frame: Pinpoint pose + the outlier-filtered (camera - Pinpoint) error.
+        // Adding the error back onto the live Pinpoint keeps it right while the robot drives.
+        int n = Math.min(errX.count(), errY.count());
+        if (n > 0) {
+            // Batch filling: running median of this batch's errors (a few bad frames can't move it)
+            t.addData("Camera avg robot x / y (mm)", "%.0f / %.0f   (%d/%d frames, spread %.0f)",
+                    output[X] + errX.median(), output[Y] + errY.median(), n, POSE_SAMPLES,
+                    Math.max(errX.spread(), errY.spread()));
+        } else if (lastBatchValid) {
+            // Between batches: the last full 50-frame average
+            t.addData("Camera avg robot x / y (mm)", "%.0f / %.0f   (last %d, %s)",
+                    output[X] + lastBatchErrX, output[Y] + lastBatchErrY, POSE_SAMPLES, lastBatchWhy);
         } else {
-            t.addData("Camera says", "-- no tags this frame");
+            t.addData("Camera avg robot x / y", "-- no samples yet%s",
+                    turretSettled ? "" : "  (turret moving, paused)");
         }
+        t.addData("Camera sees tags", cameraPoseValid ? String.valueOf(tags.usedTags().size()) : "none this frame");
         StringBuilder used = new StringBuilder();
         for (TagPose.Seen s : tags.usedTags()) {
             used.append(String.format("%d(%s %.0fmm) ", s.tag.id, s.spot == s.tag.high ? "H" : "L", s.height));

@@ -105,8 +105,11 @@ public class TagPose {
      * @param height measured height of the tag above the floor (mm)
      */
     static HiveTag.Position pickSpot(HiveTag tag, double height) {
-        // TODO(human): return tag.high or tag.low based on the measured height
-        return tag.high;
+        // Whichever spot's CAD height is closer to what we measured. HIGH and LOW are ~360 mm apart,
+        // so the camera's height error (tens of mm) can't flip it unless pitch/height are badly off.
+        double toHigh = Math.abs(height - tag.high.z);
+        double toLow  = Math.abs(height - tag.low.z);
+        return (toHigh <= toLow) ? tag.high : tag.low;
     }
 
     /**

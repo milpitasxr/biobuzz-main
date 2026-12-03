@@ -35,6 +35,9 @@ public class GamepadHelper {
         // bumpers
         init("left_bumper");
         init("right_bumper");
+
+        // start (Main: reset Pinpoint pose + IMU)
+        init("start");
     }
 
     private void init(String key) {
@@ -59,6 +62,8 @@ public class GamepadHelper {
         // bumpers
         updateButton("left_bumper", xbox.left_bumper);
         updateButton("right_bumper", xbox.right_bumper);
+
+        updateButton("start", xbox.start);
     }
 
     private void updateButton(String name, boolean current) {
