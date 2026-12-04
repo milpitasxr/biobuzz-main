@@ -15,14 +15,14 @@ public class Intake {
     Servo scraperLeft;
     Servo scraperRight;
 
-    public static double downl;
-    public static double downr;
+    public static double downl = 0.2;
+    public static double downr = 0.75;
 
-    public static double upl;
-    public static double upr;
+    public static double upl = 0.43;
+    public static double upr = 0.5;
 
-    public static double emergencyl;
-    public static double emergencyr;
+    public static double emergencyl = 0.6;
+    public static double emergencyr = 0.3;
 
     OpMode op;
     GamepadHelper xbox;
