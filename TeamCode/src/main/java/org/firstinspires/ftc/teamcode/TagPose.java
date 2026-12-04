@@ -27,11 +27,14 @@ import java.util.List;
 public class TagPose {
 
     // ---------------- Tunables (live in Panels: TagPose) ----------------
-    public static double CAMERA_HEIGHT_MM = 289.082; // lens above the floor
-    public static double CAMERA_PITCH_DEG = 58.178;  // lens tilted UP from HORIZONTAL (measured)
+    public static double CAMERA_HEIGHT_MM = 293; // lens above the floor
+    public static double CAMERA_PITCH_DEG = 45;  // lens tilted UP from HORIZONTAL (measured)
     // Camera space +x is RIGHT; we want +left. Bench check: tag moves to camera's left -> "left" goes UP.
     public static double SIDE_SIGN = -1;
     public static int TAGS_USED = 2;                 // closest N tags used per frame
+    // true = only localize off the 4 tags of the CELL we're aiming at (localizer.TARGET). The turret points
+    // the camera at that CELL, so any other ID is a misread or a tag seen through/around the HIVE.
+    public static boolean ONLY_TARGET_TAGS = true;
 
     /** One HIVE tag in this frame. */
     public static class Seen {
@@ -73,8 +76,10 @@ public class TagPose {
             seen.add(s);
         }
 
-        // Closest first (biggest in the image), keep TAGS_USED of them
-        used.addAll(seen);
+        // Closest first (biggest in the image), keep TAGS_USED of them. "seen" keeps every tag for telemetry.
+        for (Seen s : seen) {
+            if (!ONLY_TARGET_TAGS || isTargetTag(s.tag.id)) used.add(s);
+        }
         used.sort((a, b) -> Double.compare(b.area, a.area));
         if (used.size() > TAGS_USED) used = new ArrayList<>(used.subList(0, TAGS_USED));
     }
@@ -124,6 +129,11 @@ public class TagPose {
         return new double[]{forward, SIDE_SIGN * x, CAMERA_HEIGHT_MM + up};
     }
 
+
+    private static boolean isTargetTag(int id) {
+        for (int t : localizer.TARGET.tagIds) if (t == id) return true;
+        return false;
+    }
 
     public List<Seen> seenTags() { return seen; }
     public List<Seen> usedTags() { return used; }

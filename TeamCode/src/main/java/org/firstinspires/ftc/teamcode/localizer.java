@@ -53,15 +53,15 @@ public class localizer {
     public static double START_HEADING_DEG = 0;
 
     // Where the turret's spin axis is, from the robot center (mm, +x = robot forward, +y = robot left)
-    public static double TURRET_X = -34;
+    public static double TURRET_X = -63.43;
     public static double TURRET_Y = 0;
 
     // Where the Limelight lens is, from the turret axis, when the turret faces robot forward (mm)
-    public static double CAMERA_X = 137;
+    public static double CAMERA_X = 132;
     public static double CAMERA_Y = 0;
     // Lens height and pitch live in TagPose (CAMERA_HEIGHT_MM, CAMERA_PITCH_DEG)
     // The 4 CELLs. x, y = AIM POINT (mm), from our CAD table.
-    //                                            x         y      tag IDs
+    //                                                  x         y      tag IDs
     public static Goal BLUE_SCORE    = new Goal(-492.05,  324.05, 42, 43, 44, 45);
     public static Goal BLUE_AUDIENCE = new Goal( 490.30,  324.05, 38, 39, 40, 41);
     public static Goal RED_SCORE     = new Goal( 490.68, -323.80, 30, 31, 32, 33);
@@ -378,6 +378,30 @@ public class localizer {
     // Telemetry
     // =====================================================================
 
+    /**
+     * One line per used tag: what the camera MEASURED (forward / left / height from the lens) next to what
+     * it SHOULD measure if the Pinpoint pose is right ("pin"). Park the robot where the Pinpoint is correct:
+     *   meas ~ pin                    -> camera math is good
+     *   both too big by the same %    -> Limelight tag size setting is wrong (distances scale)
+     *   left has the wrong sign       -> SIDE_SIGN
+     *   height too high/low, forward ok -> CAMERA_PITCH_DEG / CAMERA_HEIGHT_MM
+     */
+    private void addTagDiagnostics(Telemetry t) {
+        if (!cameraPoseValid) return;
+        double robotHeading = output[HEADING];
+        double camHeading = robotHeading + turretAngle;
+        double[] turretOff = rotate(TURRET_X, TURRET_Y, robotHeading);
+        double[] lensOff = rotate(CAMERA_X, CAMERA_Y, camHeading);
+        double lensX = output[X] + turretOff[0] + lensOff[0];
+        double lensY = output[Y] + turretOff[1] + lensOff[1];
+        for (TagPose.Seen s : tags.usedTags()) {
+            // Expected lens -> tag, turned into the camera's forward/left
+            double[] exp = rotate(s.spot.x - lensX, s.spot.y - lensY, -camHeading);
+            t.addData("Tag " + s.tag.id, "fwd %.0f (pin %.0f)  left %.0f (pin %.0f)  h %.0f (cad %.0f)",
+                    s.forward, exp[0], s.left, exp[1], s.height, s.spot.z);
+        }
+    }
+
     /** Everything to watch while testing (mm, degrees). Doesn't call telemetry.update(). */
     public void addTelemetry(Telemetry t) {
         t.addData("Target", targetName());
@@ -406,6 +430,10 @@ public class localizer {
             used.append(String.format("%d(%s %.0fmm) ", s.tag.id, s.spot == s.tag.high ? "H" : "L", s.height));
         }
         t.addData("Tags seen / used", "%d / %s", tags.seenTags().size(), used.length() == 0 ? "-" : used.toString());
+        StringBuilder ignored = new StringBuilder();
+        for (TagPose.Seen s : tags.seenTags()) if (!tags.usedTags().contains(s)) ignored.append(s.tag.id).append(' ');
+        if (ignored.length() > 0) t.addData("Tags ignored", ignored.toString());
+        addTagDiagnostics(t);
         t.addData("Localized", "%s  (heading: Pinpoint only)%s", isLocalized(),
                 startedFromAuto ? "  [pose from Auto]" : "");
 //        t.addData("Samples", "x/y %d/%d  heading %d/%d%s",

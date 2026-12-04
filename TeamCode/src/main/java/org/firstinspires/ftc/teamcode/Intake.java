@@ -12,6 +12,18 @@ public class Intake {
     DcMotorEx intake; // first 3 rollers
     DcMotorEx transfer; // last roller
 
+    Servo scraperLeft;
+    Servo scraperRight;
+
+    public static double downl;
+    public static double downr;
+
+    public static double upl;
+    public static double upr;
+
+    public static double emergencyl;
+    public static double emergencyr;
+
     OpMode op;
     GamepadHelper xbox;
 
@@ -38,8 +50,12 @@ public class Intake {
         // intakeAction is static, so clear whatever the last OpMode run left behind
         intakeAction = "NULL";
 
-        intake =op.hardwareMap.get(DcMotorEx.class, "intake");
+        intake = op.hardwareMap.get(DcMotorEx.class, "intake");
         transfer = op.hardwareMap.get(DcMotorEx.class, "transfer");
+
+        scraperLeft = op.hardwareMap.get(Servo.class, "sLeft");
+        scraperRight = op.hardwareMap.get(Servo.class, "sRight");
+
 
         laser = op.hardwareMap.get(DigitalChannel.class, "l");
         laser.setMode(DigitalChannel.Mode.INPUT);
@@ -64,6 +80,15 @@ public class Intake {
         }
         if(xbox.edge.get("y") == 1){
             intakeAction = "SHOOT";
+        }
+        if(xbox.edge.get("dpad_up") == 1){
+            scraperUp();
+        }
+        if(xbox.edge.get("dpad_left") == 1){
+            scraperEmergency();
+        }
+        if(xbox.edge.get("dpad_down") == 1){
+            scraperDown();
         }
     }
     public void updateIntake(){
@@ -132,6 +157,21 @@ public class Intake {
     public void shoot(){
         intake.setPower(-power);
         transfer.setPower(power);
+    }
+
+    public void scraperDown(){
+        scraperLeft.setPosition(downl);
+        scraperRight.setPosition(downr);
+    }
+
+    public void scraperUp(){
+        scraperLeft.setPosition(upl);
+        scraperRight.setPosition(upr);
+    }
+
+    public void scraperEmergency(){
+        scraperLeft.setPosition(emergencyl);
+        scraperRight.setPosition(emergencyr);
     }
 
 }

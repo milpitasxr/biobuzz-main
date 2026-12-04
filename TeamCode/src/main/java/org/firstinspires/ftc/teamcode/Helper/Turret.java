@@ -45,7 +45,7 @@ public class Turret {
     public static double turretRangeDeg() { return SERVO_TRAVEL_DEG * GEAR_RATIO; }
 
     // How fast the turret really turns under load (deg/s). Lower = more careful estimate.
-    public static double MAX_SPEED_DEG_PER_S = 50;
+    public static double MAX_SPEED_DEG_PER_S = 400;
     // Estimate within this of the target counts as "settled" (deg)
     public static double SETTLED_DEG = 1;
 
