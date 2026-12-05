@@ -1,13 +1,15 @@
 package org.firstinspires.ftc.teamcode;
+import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
-
-
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.Helper.GamepadHelper;
+
+@Configurable
 public class Intake {
     DcMotorEx intake; // first 3 rollers
     DcMotorEx transfer; // last roller
@@ -15,14 +17,14 @@ public class Intake {
     Servo scraperLeft;
     Servo scraperRight;
 
-    public static double downl = 0.2;
-    public static double downr = 0.75;
+    public static double downl = 0.05;
+    public static double downr = 0.95;
 
-    public static double upl = 0.43;
-    public static double upr = 0.5;
+    public static double upl = 0.35;
+    public static double upr = 0.65;
 
-    public static double emergencyl = 0.6;
-    public static double emergencyr = 0.3;
+    public static double emergencyl = 0.55;
+    public static double emergencyr = 0.45;
 
     OpMode op;
     GamepadHelper xbox;
@@ -89,6 +91,7 @@ public class Intake {
         }
         if(xbox.edge.get("dpad_down") == 1){
             scraperDown();
+            intakeAction = "INTAKE";  // scraper down = start intaking
         }
     }
     public void updateIntake(){
@@ -105,6 +108,64 @@ public class Intake {
         }else if(intakeAction.equals("SHOOT")){
             shoot();
         }
+        updateLoadState();
+    }
+
+    // ---------------- Full load from INTAKE MOTOR CURRENT (right LED) ----------------
+    // With 4 balls in, the rollers push against a full stack and the intake motor draws more current.
+    // Tune live in Panels: watch "Intake current (A)" with 0-3 balls and with 4, put the threshold between.
+    public static double FULL_CURRENT_AMPS = 4.0;      // amps that mean "4 balls" (placeholder, TUNE)
+    public static double FULL_CONFIRM_SECONDS = 0.25;  // current must stay above the threshold this long
+    public static double SPINUP_IGNORE_SECONDS = 0.4;  // ignore the start-up spike right after INTAKE begins
+    public static double EMPTYING_SECONDS = 0.15;      // SHOOT / OUTAKE must run this long before "full" clears
+    public static boolean AUTO_STOP_WHEN_FULL = true;  // (unused while auto-stop is commented out in updateLoadState)
+
+    ElapsedTime actionTimer = new ElapsedTime();  // time since intakeAction last changed
+    ElapsedTime overTimer = new ElapsedTime();    // time since the current went above FULL_CURRENT_AMPS
+    boolean overLastLoop = false;                 // was the current above the threshold last loop?
+    String lastAction = "NULL";
+    double intakeAmps = 0;
+    boolean full = false;                         // the 4-ball answer (stays set after the motor stops)
+
+    /** Reads the intake current and updates `full`. Runs at the end of updateIntake(). */
+    private void updateLoadState(){
+        intakeAmps = intake.getCurrent(CurrentUnit.AMPS);
+        if (!intakeAction.equals(lastAction)) {   // action just changed: restart its timer
+            actionTimer.reset();
+            lastAction = intakeAction;
+        }
+        boolean over = intakeAmps >= FULL_CURRENT_AMPS;
+        if (over && !overLastLoop) overTimer.reset(); // just went over: start timing how long it stays
+        overLastLoop = over;
+
+        if (intakeAction.equals("INTAKE")) {
+            // Past the start-up spike AND over the threshold long enough = rollers pushing on a full stack
+            boolean pastSpinup = actionTimer.seconds() >= SPINUP_IGNORE_SECONDS;
+            if (pastSpinup && over && overTimer.seconds() >= FULL_CONFIRM_SECONDS) {
+                full = true;
+                // Auto-stop OFF for now: the driver stops the intake. Uncomment to stop it once 4 balls are in.
+                // if (AUTO_STOP_WHEN_FULL) intakeAction = "NULL"; // stop stalling against the stack
+            }
+        } else if (intakeAction.equals("SHOOT") || intakeAction.equals("OUTAKE")) {
+            // Balls are leaving: once that has run a moment, we're no longer at 4 (a quick tap of Y won't clear it)
+            if (actionTimer.seconds() >= EMPTYING_SECONDS) full = false;
+        }
+        // "NULL" (stopped): keep `full` as it is. The motor draws ~0 A now, so current can't tell us anything.
+    }
+
+    /** True when the robot holds 4 balls (from the intake current). */
+    public boolean isFull(){
+        return full;
+    }
+
+    /** Intake motor current from the last loop (A), for tuning FULL_CURRENT_AMPS. */
+    public double getIntakeAmps(){
+        return intakeAmps;
+    }
+
+    /** True while the feed is pushing balls into the shooter (Y = SHOOT). */
+    public boolean isShooting(){
+        return intakeAction.equals("SHOOT");
     }
 
     /** True when the laser distance sensor sees a ball. */
@@ -151,7 +212,7 @@ public class Intake {
 
     public void outake(){
         intake.setPower(power);
-        transfer.setPower(power);
+        transfer.setPower(-power);
     }
 
     public void shoot(){

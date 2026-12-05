@@ -48,6 +48,7 @@ public class Main extends OpMode {
         localize = new localizer(pinpoint, limelight); // the actual goated class
         dt = new Drivetrain(this, localize.currentHeading(), localize.startedFromAuto); // field centric
         intake = new Intake(this, xbox);    // X = stop, A = intake, B = outtake, Y = shoot
+        intake.scraperUp();                 // scraper always starts UP (moves as soon as INIT is pressed)
         turret = new Turret(this);
         turret.aimAt(0); // face forward until we know where we are
         shoot = new Shooter(this, xbox);    // gamepad1 dpad right = flywheel on/off
@@ -85,7 +86,11 @@ public class Main extends OpMode {
         // so the camera looks where the driver points the robot.
         boolean poseIsReal = localize.isLocalized() || localize.startedFromAuto;
         turret.aimAt(poseIsReal ? localizeOut[localizer.TURRET_ANGLE] : 0);
-        turret.setLeds(localize.isLocalized(), shoot.runFlywheel);
+        // Left LED: green Pinpoint + Limelight, blue Pinpoint only, off nothing.
+        // Right LED: purple shooting, green 4 balls + flywheel on, cyan 4 balls + flywheel off, red not 4 balls.
+        // "Shooting" = feed running into a spinning flywheel (Y with the flywheel on).
+        boolean shooting = intake.isShooting() && shoot.runFlywheel;
+        turret.setLeds(localize.localizationState(), intake.isFull(), shoot.runFlywheel, shooting);
         getBatVolts();
 
         // update da subsystems
@@ -104,6 +109,9 @@ public class Main extends OpMode {
                 Math.toDegrees(turret.getAngle()), Math.toDegrees(turret.getCommandedAngle()),
                 turret.isSettled() ? "" : "  (moving)");
         telemetry.addData("Turret servo pos", "%.3f", Turret.angleToPosition(turret.getCommandedAngle()));
+        // Tune Intake.FULL_CURRENT_AMPS from this: note the amps with 0-3 balls vs 4 while intaking
+        telemetry.addData("Intake current (A)", "%.2f  (4-ball threshold %.2f)  full: %s",
+                intake.getIntakeAmps(), Intake.FULL_CURRENT_AMPS, intake.isFull());
 
         // Send telemetry once per loop so subsystems don't overwrite each other
         telemetry.update();

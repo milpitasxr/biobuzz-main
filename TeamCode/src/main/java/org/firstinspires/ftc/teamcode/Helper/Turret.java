@@ -50,9 +50,16 @@ public class Turret {
     public static double SETTLED_DEG = 1;
 
     // goBILDA RGB indicator light: PWM 500-2500 us, and the color follows the pulse width.
-    // Set these from "Product Insight #4" on the product page. Both lights use the same values.
-    public static double LED_ON_POSITION = 0.611;   // color when active (localized / shooting) = Blue
-    public static double LED_OFF_POSITION = 0.277;  // color when inactive
+    // Servo positions from goBILDA's color chart (product page). Tune live in Panels if a color looks off.
+    public static double LED_OFF    = 0.0;    // dark
+    public static double LED_RED    = 0.277;
+    public static double LED_GREEN  = 0.500;
+    public static double LED_CYAN   = 0.555;  // goBILDA calls it "Azure"
+    public static double LED_BLUE   = 0.611;
+    public static double LED_PURPLE = 0.722;  // goBILDA calls it "Violet"
+
+    /** Left light: how the robot knows where it is. */
+    public enum Localization { NONE, ODOMETRY_ONLY, ODOMETRY_AND_LIMELIGHT }
 
     private final ServoImplEx servoA;
     private final ServoImplEx servoB;
@@ -159,11 +166,25 @@ public class Turret {
     }
 
     /**
-     * led1 shows the localized state and led2 shows the shooting state.
-     * Both lights use the same on and off colors.
+     * LEFT light = localization:  GREEN Pinpoint + Limelight,  BLUE Pinpoint only,  OFF nothing.
+     * RIGHT light = game pieces / shooter, first match wins:
+     *   PURPLE  shooting right now (balls going through the shooter)
+     *   GREEN   4 balls + flywheel on
+     *   CYAN    4 balls + flywheel off
+     *   RED     not 4 balls
      */
-    public void setLeds(boolean localized, boolean shooting) {
-        led1.setPosition(localized ? LED_ON_POSITION : LED_OFF_POSITION);
-        led2.setPosition(shooting ? LED_ON_POSITION : LED_OFF_POSITION);
+    public void setLeds(Localization localization, boolean fullLoad, boolean flywheelOn, boolean shooting) {
+        switch (localization) {
+            case ODOMETRY_AND_LIMELIGHT: led1.setPosition(LED_GREEN); break;
+            case ODOMETRY_ONLY:          led1.setPosition(LED_BLUE);  break;
+            default:                     led1.setPosition(LED_OFF);   break;
+        }
+
+        double right;
+        if (shooting)                    right = LED_PURPLE;
+        else if (fullLoad && flywheelOn) right = LED_GREEN;
+        else if (fullLoad)               right = LED_CYAN;
+        else                             right = LED_RED;
+        led2.setPosition(right);
     }
 }

@@ -35,14 +35,14 @@ import java.util.Map;
 public class HiveVision {
 
     // ---------------- Tunables ----------------
-    // Measured heights (mm, from the camera on the robot) for a cell tipped HIGH / LOW.
-    // These replace HiveTag's CAD z values for state checks, since the camera measures ~240 mm higher.
-    public static double MEASURED_HIGH_MM = 1500;
-    public static double MEASURED_LOW_MM = 1000;
-    // An averaged height within this of MEASURED_HIGH_MM / MEASURED_LOW_MM counts as HIGH / LOW (mm)
-    public static double HEIGHT_TOLERANCE = 75;
-    // Clean height readings averaged per tag before its state updates
-    public static int HEIGHT_FRAMES = 50;
+    // HIGH / LOW is decided against the tag's CAD heights (HiveTag high.z ~1260, low.z ~903), split at the
+    // MIDPOINT (~1080). An averaged height within TIPPING_BAND of the midpoint counts as TIPPING.
+    // The band only has to cover a cell in motion, so a camera that reads ~150 mm high still sorts right.
+    public static double TIPPING_BAND = 60;
+    // Clean height readings averaged per tag before its state updates (lower = switches faster)
+    public static int HEIGHT_FRAMES = 20;
+    // A tag not seen for this long goes back to UNKNOWN, so a cell we stopped looking at can't stay HIGH forever
+    public static double STATE_TIMEOUT_S = 3;
     public static double HEIGHT_MIN_SPREAD = 20; // mm, see RobustAverager
     // Change between two height averages (mm) that counts as rising / falling
     public static double TIPPING_MIN_MOVE = 5;
@@ -50,13 +50,7 @@ public class HiveVision {
     public static int MAX_LOCKED_TAGS = 3;
     // Two tags need to be at least this far apart (mm) to measure heading from them
     public static double MIN_HEADING_BASELINE = 80;
-    // Lens height above the floor (mm) and how far the lens is tilted UP from horizontal (deg).
-    // When the turret turns, neither of these changes, so they're all we need to get height + flat distance.
-    public static double CAMERA_HEIGHT_MM = 290;
-    public static double CAMERA_PITCH_DEG = 45;
-    // Camera space +x points RIGHT (Limelight docs). We want +left, so flip it.
-    // Check on the bench: move a tag to the camera's left, "left" should go UP. If not, set to +1.
-    public static double SIDE_SIGN = -1;
+    // Lens height, pitch and SIDE_SIGN come from TagPose (one set of camera numbers for everything).
 
     public enum State { UNKNOWN, HIGH, LOW, TIPPING }
 
@@ -86,6 +80,7 @@ public class HiveVision {
     private final Map<Integer, Integer> direction = new HashMap<>();   // +1 rising, -1 falling, 0 still
     private final Map<Integer, Double> lastAverage = new HashMap<>();
     private final Map<Integer, Long> lastUpdateMs = new HashMap<>();
+    private final Map<Integer, Long> lastSeenMs = new HashMap<>();
 
     // ---------------- This frame ----------------
     private List<SeenTag> seen = new ArrayList<>();
@@ -113,8 +108,8 @@ public class HiveVision {
 
             // 3. Lock on only if it's settled AND this frame's height agrees (catches a tip that just started)
             State st = stateOf(tag.id);
-            if (st == State.HIGH && near(s.height, MEASURED_HIGH_MM)) s.fieldPos = tag.high;
-            else if (st == State.LOW && near(s.height, MEASURED_LOW_MM)) s.fieldPos = tag.low;
+            if (st == State.HIGH && classify(tag, s.height) == State.HIGH) s.fieldPos = tag.high;
+            else if (st == State.LOW && classify(tag, s.height) == State.LOW) s.fieldPos = tag.low;
             else continue;
             locked.add(s);
         }
@@ -208,7 +203,15 @@ public class HiveVision {
     public List<SeenTag> seenTags()   { return seen; }
     public List<SeenTag> lockedTags() { return locked; }
 
-    public State stateOf(int tagId)      { return state.getOrDefault(tagId, State.UNKNOWN); }
+    /** HIGH / LOW / TIPPING from the last height average, or UNKNOWN if the tag hasn't been seen lately. */
+    public State stateOf(int tagId) {
+        Long seen = lastSeenMs.get(tagId);
+        if (seen == null || SystemClock.elapsedRealtime() - seen > STATE_TIMEOUT_S * 1000) return State.UNKNOWN;
+        return state.getOrDefault(tagId, State.UNKNOWN);
+    }
+
+    /** Last height average for this tag (mm), or -1 if none yet. For telemetry. */
+    public double averageHeightOf(int tagId) { return lastAverage.getOrDefault(tagId, -1.0); }
     public int directionOf(int tagId)    { return direction.getOrDefault(tagId, 0); }
     public long lastUpdateMs(int tagId)  { return lastUpdateMs.getOrDefault(tagId, -1L); }
     /** How many clean height readings this tag has toward its next average. */
@@ -220,6 +223,7 @@ public class HiveVision {
     // ---------------- Inside ----------------
     private void updateState(SeenTag s) {
         int id = s.tag.id;
+        lastSeenMs.put(id, SystemClock.elapsedRealtime());
         RobustAverager avg = heightAverager.get(id);
         if (avg == null) {
             avg = new RobustAverager(HEIGHT_FRAMES, HEIGHT_MIN_SPREAD);
@@ -231,9 +235,7 @@ public class HiveVision {
         double height = avg.average();
         avg.clear();
 
-        if (near(height, MEASURED_HIGH_MM))     state.put(id, State.HIGH);
-        else if (near(height, MEASURED_LOW_MM)) state.put(id, State.LOW);
-        else                                    state.put(id, State.TIPPING);
+        state.put(id, classify(s.tag, height));
 
         Double last = lastAverage.put(id, height); // put() hands back the old value
         int dir = 0;
@@ -242,21 +244,16 @@ public class HiveVision {
         lastUpdateMs.put(id, SystemClock.elapsedRealtime());
     }
 
-    /**
-     * Camera space -> {forward, left, height above floor} (mm), for a lens tilted UP by CAMERA_PITCH_DEG.
-     *   Straight out of the lens (z) points forward AND up:      z * (cos p, sin p)
-     *   Image "down" (y) points down AND a little forward:       y * (sin p, -cos p)
-     * Example: tag straight ahead of the lens (x = y = 0) at z = 1000, p = 31.8:
-     *   forward = 850, height = 290 + 527 = 817.
-     */
+    /** Camera space -> {forward, left, height above floor} (mm). Same math and numbers as TagPose. */
     public static double[] cameraToLevel(double x, double y, double z) {
-        double p = Math.toRadians(CAMERA_PITCH_DEG);
-        double forward = z * Math.cos(p) + y * Math.sin(p);
-        double up      = z * Math.sin(p) - y * Math.cos(p);
-        return new double[]{forward, SIDE_SIGN * x, CAMERA_HEIGHT_MM + up};
+        return TagPose.cameraToLevel(x, y, z);
     }
 
-    private static boolean near(double height, double target) {
-        return Math.abs(height - target) <= HEIGHT_TOLERANCE;
+    /** HIGH if the height is above the midpoint of the tag's CAD high/low heights, LOW if below, TIPPING near it. */
+    private static State classify(HiveTag tag, double height) {
+        double mid = (tag.high.z + tag.low.z) / 2;
+        if (height > mid + TIPPING_BAND) return State.HIGH;
+        if (height < mid - TIPPING_BAND) return State.LOW;
+        return State.TIPPING;
     }
 }

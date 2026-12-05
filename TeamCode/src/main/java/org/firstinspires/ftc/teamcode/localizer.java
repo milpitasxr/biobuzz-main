@@ -10,6 +10,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Helper.RobustAverager;
+import org.firstinspires.ftc.teamcode.Helper.Turret;
 
 // Localization + turret aiming for Argon (biobuzz).
 //
@@ -19,7 +20,7 @@ import org.firstinspires.ftc.teamcode.Helper.RobustAverager;
 //   3. ROBOT POSITION          Pinpoint runs every loop; the camera's robot pose corrects it (averaged)
 //   4. AIM                     vector turret axis -> TARGET gives the turret angle and the distance
 //
-// Goal choice (HIGH/LOW, HiveVision) is NOT used here: TARGET is fixed. That comes back later.
+// Goal choice: HiveVision tip states -> updateTargetFromTips() picks the alliance CELL tipped HIGH.
 // Units everywhere: MILLIMETERS and RADIANS (heading 0 = facing +x, counterclockwise is positive).
 @Configurable
 public class localizer {
@@ -48,6 +49,9 @@ public class localizer {
     public static double MAX_FIX_SPREAD = 25;
     public static boolean ALLOW_FIRST_FIX = true;         // the very first correction skips MAX_POSITION_FIX only
     public static double MAX_FRAME_AGE_MS = 100;          // ignore Limelight frames older than this
+    // Left LED is GREEN (Pinpoint + Limelight) only if a camera fix was applied within this many seconds,
+    // otherwise BLUE (Pinpoint only). One fix = POSE_SAMPLES clean frames, about 1.5 s with tags in view.
+    public static double LIMELIGHT_FRESH_S = 3;
     // HEADING comes ONLY from the Pinpoint (the camera never changes it), so it must be right from the start.
     // TeleOp without Auto: point the robot this way at init (deg, 0 = facing +x, 180 = facing -x, CCW +).
     public static double START_HEADING_DEG = 0;
@@ -64,7 +68,7 @@ public class localizer {
     //                                                  x         y      tag IDs
     public static Goal BLUE_SCORE    = new Goal(-492.05,  324.05, 42, 43, 44, 45);
     public static Goal BLUE_AUDIENCE = new Goal( 490.30,  324.05, 38, 39, 40, 41);
-    public static Goal RED_SCORE     = new Goal( 490.68, -323.80, 30, 31, 32, 33);
+    public static Goal RED_SCORE     = new Goal( 490.68, -315.80, 30, 31, 32, 33);
     public static Goal RED_AUDIENCE  = new Goal(-489.79, -323.67, 34, 35, 36, 37);
 
     // What we aim at. Fixed for now (goal choice is disconnected).
@@ -94,6 +98,23 @@ public class localizer {
         Goal audience = RED_ALLIANCE ? RED_AUDIENCE : BLUE_AUDIENCE;
         if (cellIsHigh(score)) TARGET = score;
         else if (cellIsHigh(audience)) TARGET = audience;
+    }
+
+    /** e.g. "HIGH 3/4 (1405mm)": the cell's state, how many tags agree, and their average height. */
+    String cellSummary(Goal cell) {
+        int high = 0, low = 0, known = 0;
+        double heightSum = 0;
+        for (int id : cell.tagIds) {
+            HiveVision.State st = vision.stateOf(id);
+            if (st == HiveVision.State.UNKNOWN) continue;
+            known++;
+            heightSum += vision.averageHeightOf(id);
+            if (st == HiveVision.State.HIGH) high++;
+            if (st == HiveVision.State.LOW) low++;
+        }
+        if (known == 0) return "UNKNOWN";
+        String state = high >= 2 ? "HIGH" : low >= 2 ? "LOW" : "TIPPING";
+        return String.format("%s %d/%d (%.0fmm)", state, Math.max(high, low), known, heightSum / known);
     }
 
     /** "RED AUDIENCE", "BLUE SCORE", ... for telemetry. */
@@ -274,9 +295,22 @@ public class localizer {
                 pinpoint.setPosX(pin[0], DistanceUnit.MM);
                 pinpoint.setPosY(pin[1], DistanceUnit.MM);
                 positionFixedOnce = true;
+                lastFixNs = System.nanoTime();
             }
         }
         return pin;
+    }
+
+    private long lastFixNs = 0; // when the camera last moved the Pinpoint (0 = never)
+
+    /**
+     * For the left LED. ODOMETRY_AND_LIMELIGHT = the camera fixed the Pinpoint within LIMELIGHT_FRESH_S,
+     * ODOMETRY_ONLY = Pinpoint is READY but no recent camera fix, NONE = Pinpoint isn't working.
+     */
+    public Turret.Localization localizationState() {
+        if (pinpoint.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) return Turret.Localization.NONE;
+        boolean recentFix = lastFixNs != 0 && (System.nanoTime() - lastFixNs) / 1e9 <= LIMELIGHT_FRESH_S;
+        return recentFix ? Turret.Localization.ODOMETRY_AND_LIMELIGHT : Turret.Localization.ODOMETRY_ONLY;
     }
 
     /** True once the camera has corrected the position at least once (heading is always the Pinpoint's). */
@@ -305,6 +339,7 @@ public class localizer {
         pinpoint.setPosition(new Pose2D(DistanceUnit.MM, x, y, AngleUnit.RADIANS, heading));
         clearCameraAverages();
         positionFixedOnce = false;
+        lastFixNs = 0;
         startedFromAuto = false;
     }
 
@@ -317,6 +352,7 @@ public class localizer {
         resetAndSet(new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, START_HEADING_DEG));
         clearCameraAverages();
         positionFixedOnce = false;
+        lastFixNs = 0;
         startedFromAuto = false;
         PoseStorage.currentPose = null; // don't let an old Auto pose come back on the next init
     }
@@ -405,6 +441,9 @@ public class localizer {
     /** Everything to watch while testing (mm, degrees). Doesn't call telemetry.update(). */
     public void addTelemetry(Telemetry t) {
         t.addData("Target", targetName());
+        Goal score = RED_ALLIANCE ? RED_SCORE : BLUE_SCORE;
+        Goal audience = RED_ALLIANCE ? RED_AUDIENCE : BLUE_AUDIENCE;
+        t.addData("Cells", "SCORE %s   AUDIENCE %s", cellSummary(score), cellSummary(audience));
         t.addData("Pinpoint status", pinpoint.getDeviceStatus());
         t.addData("Pose x / y (mm)", "%.0f / %.0f", output[X], output[Y]);
         t.addData("Heading (deg)", "%.1f", Math.toDegrees(output[HEADING]));

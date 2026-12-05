@@ -56,8 +56,8 @@ public class Shooter {
     private final TelemetryManager panels = PanelsTelemetry.INSTANCE.getTelemetry();
 
     // Hood servo PWM range in microseconds; position 0..1 maps onto this range
-    public static final double HOOD_MIN_US = 1371;
-    public static final double HOOD_MAX_US = 2239;
+    public static final double HOOD_MIN_US = 1100;
+    public static final double HOOD_MAX_US = 2200;
 
     // ONE constant shot for every position (Auto launch spots are all the same distance from their cell).
     // Hood command in microseconds, between HOOD_MIN_US (1371) and HOOD_MAX_US (2239)
