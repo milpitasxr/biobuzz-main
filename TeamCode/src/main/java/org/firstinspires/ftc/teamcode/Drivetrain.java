@@ -84,6 +84,14 @@ public class Drivetrain {
          leftBack.setDirection(DcMotorSimple.Direction.REVERSE);
     }
 
+    /**
+     * "Forward" = straight away from our alliance's driver station. Main calls this at START when the pose
+     * came from Auto, because the alliance is picked in init_loop, AFTER this Drivetrain was built.
+     */
+    public void useAllianceForward() {
+        driverForward = Math.toRadians(localizer.RED_ALLIANCE ? RED_FORWARD_DEG : BLUE_FORWARD_DEG);
+    }
+
     /** @param fieldHeading the robot's field heading this loop (rad), from localizer output[HEADING] */
     public void update(double fieldHeading) {
         // Back button: "forward" becomes wherever the robot is facing right now.

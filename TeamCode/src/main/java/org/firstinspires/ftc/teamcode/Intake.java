@@ -111,42 +111,45 @@ public class Intake {
         updateLoadState();
     }
 
-    // ---------------- Full load from INTAKE MOTOR CURRENT (right LED) ----------------
-    // With 4 balls in, the rollers push against a full stack and the intake motor draws more current.
-    // Tune live in Panels: watch "Intake current (A)" with 0-3 balls and with 4, put the threshold between.
-    public static double FULL_CURRENT_AMPS = 4.0;      // amps that mean "4 balls" (placeholder, TUNE)
-    public static double FULL_CONFIRM_SECONDS = 0.25;  // current must stay above the threshold this long
-    public static double SPINUP_IGNORE_SECONDS = 0.4;  // ignore the start-up spike right after INTAKE begins
+    // ---------------- 5 A INSTANT CUTOFF from INTAKE MOTOR CURRENT (also the 4-ball signal) ----------------
+    // Any time the intake motor is running (intake, outtake or shoot) and draws STOP_CURRENT_AMPS or more,
+    // the intake turns off THAT loop. Press A / B / Y to restart it.
+    // While intaking, hitting it means the rollers are pushing on a full stack, so it also marks 4 balls (right LED).
+    // Tune live in Panels: watch "Intake current (A)" with 3 balls vs 4.
+    public static double STOP_CURRENT_AMPS = 5.0;
+    // Start-up surge: the motor pulls well over 5 A for a moment every time it starts or reverses (A, B, Y).
+    // The cutoff ignores the current for this long after the action changes, then it's instant again.
+    // Still trips on start-up -> raise it. Real jams take too long to stop -> lower it.
+    public static double STOP_SPINUP_IGNORE_SECONDS = 0.25;
     public static double EMPTYING_SECONDS = 0.15;      // SHOOT / OUTAKE must run this long before "full" clears
-    public static boolean AUTO_STOP_WHEN_FULL = true;  // (unused while auto-stop is commented out in updateLoadState)
 
     ElapsedTime actionTimer = new ElapsedTime();  // time since intakeAction last changed
-    ElapsedTime overTimer = new ElapsedTime();    // time since the current went above FULL_CURRENT_AMPS
-    boolean overLastLoop = false;                 // was the current above the threshold last loop?
     String lastAction = "NULL";
     double intakeAmps = 0;
     boolean full = false;                         // the 4-ball answer (stays set after the motor stops)
+    int cutoffCount = 0;                          // how many times the 5 A cutoff has fired this OpMode
+    double lastCutoffAmps = 0;                    // the reading that tripped it last (A)
 
-    /** Reads the intake current and updates `full`. Runs at the end of updateIntake(). */
+    /** Reads the intake current, applies the 5 A cutoff, and updates `full`. Runs at the end of updateIntake(). */
     private void updateLoadState(){
         intakeAmps = intake.getCurrent(CurrentUnit.AMPS);
         if (!intakeAction.equals(lastAction)) {   // action just changed: restart its timer
             actionTimer.reset();
             lastAction = intakeAction;
         }
-        boolean over = intakeAmps >= FULL_CURRENT_AMPS;
-        if (over && !overLastLoop) overTimer.reset(); // just went over: start timing how long it stays
-        overLastLoop = over;
 
-        if (intakeAction.equals("INTAKE")) {
-            // Past the start-up spike AND over the threshold long enough = rollers pushing on a full stack
-            boolean pastSpinup = actionTimer.seconds() >= SPINUP_IGNORE_SECONDS;
-            if (pastSpinup && over && overTimer.seconds() >= FULL_CONFIRM_SECONDS) {
-                full = true;
-                // Auto-stop OFF for now: the driver stops the intake. Uncomment to stop it once 4 balls are in.
-                // if (AUTO_STOP_WHEN_FULL) intakeAction = "NULL"; // stop stalling against the stack
-            }
-        } else if (intakeAction.equals("SHOOT") || intakeAction.equals("OUTAKE")) {
+        // Cutoff: motor running and at or over STOP_CURRENT_AMPS -> off NOW
+        boolean running = !intakeAction.equals("NULL");
+        if (running && actionTimer.seconds() >= STOP_SPINUP_IGNORE_SECONDS && intakeAmps >= STOP_CURRENT_AMPS) {
+            if (intakeAction.equals("INTAKE")) full = true; // stalled on the stack = 4 balls
+            cutoffCount++;
+            lastCutoffAmps = intakeAmps;
+            intakeAction = "NULL";
+            stop();
+            return;
+        }
+
+        if (intakeAction.equals("SHOOT") || intakeAction.equals("OUTAKE")) {
             // Balls are leaving: once that has run a moment, we're no longer at 4 (a quick tap of Y won't clear it)
             if (actionTimer.seconds() >= EMPTYING_SECONDS) full = false;
         }
@@ -158,9 +161,19 @@ public class Intake {
         return full;
     }
 
-    /** Intake motor current from the last loop (A), for tuning FULL_CURRENT_AMPS. */
+    /** Intake motor current from the last loop (A), for tuning STOP_CURRENT_AMPS. */
     public double getIntakeAmps(){
         return intakeAmps;
+    }
+
+    /** How many times the STOP_CURRENT_AMPS cutoff has shut the intake off this OpMode. */
+    public int getCutoffCount(){
+        return cutoffCount;
+    }
+
+    /** The current (A) that tripped the cutoff last time, or 0 if it never has. */
+    public double getLastCutoffAmps(){
+        return lastCutoffAmps;
     }
 
     /** True while the feed is pushing balls into the shooter (Y = SHOOT). */

@@ -46,9 +46,21 @@ public class Shooter {
 
     // anti-RPM-drop parameters
     public static double DROP_THRESHOLD = 50;   // ticks/sec drop that triggers boost
-    public static double DROP_BOOST = 2;      // extra voltage added during a shot
+    public static double DROP_BOOST = 2;        // extra voltage added during a shot (TeleOp)
+    public static double AUTO_DROP_BOOST = 1.8; // the same, but for the autos (tuned 2026-12-05)
+    public boolean inAuto = false;              // the autos set this, so they use AUTO_DROP_BOOST
     public boolean runFlywheel = false;
     public double batteryVoltage = 0;
+
+    // ---------------- Spin-up ramp ----------------
+    // Turning on, the target speed climbs at this rate (ticks/sec per second) instead of jumping to Vel.
+    // Both flywheel motors slammed to full power at once (e.g. at START, with the turret also moving) can sag
+    // the battery enough to reboot the Control Hub. 1500 = 0 -> 975 in about 0.65 s. Higher = faster spin-up.
+    public static double SPINUP_RATE = 1500;
+    // Teleop: flywheel turns itself on at START (dpad right still toggles it). false = starts off.
+    public static boolean ON_AT_START = true;
+    private double rampTarget = 0;   // the target speed being sent right now (ticks/sec)
+    private long lastRampNs = 0;
 
     private double filteredVelocity = 0;
 
@@ -59,11 +71,22 @@ public class Shooter {
     public static final double HOOD_MIN_US = 1100;
     public static final double HOOD_MAX_US = 2200;
 
-    // ONE constant shot for every position (Auto launch spots are all the same distance from their cell).
-    // Hood command in microseconds, between HOOD_MIN_US (1371) and HOOD_MAX_US (2239)
-    public static double hoodAng = 2239;
+    // FIXED shot, used by Auto (it passes distance 0) and by teleop when USE_SHOT_TABLE is off.
+    // Hood command in microseconds, between HOOD_MIN_US and HOOD_MAX_US
+    public static double hoodAng = 1750;  // tuned 2026-12-05 from the first launch spot
     // Flywheel target speed, ticks/sec
-    public static double Vel = 950;
+    public static double Vel = 975;       // tuned 2026-12-05 from the first launch spot
+
+    // ---------------- Distance -> shot table (teleop) ----------------
+    // Measured on the field: distance robot -> target (mm, the "Distance robot -> target" telemetry line),
+    // and the flywheel speed (ticks/sec) + hood (us) that scored from there. Rows sorted by distance.
+    // Between two rows the speed and hood are blended in a straight line. Closer than the first row or
+    // farther than the last: that end row's values (no guessing outside what was measured).
+    // To add a point: put it in all three lists, in distance order.
+    public static boolean USE_SHOT_TABLE = true;  // false = fixed Vel / hoodAng everywhere (Panels)
+    private static final double[] TABLE_DIST_MM = {  487,  684,  809,  900, 1080};
+    private static final double[] TABLE_VEL     = {  925,  950, 1000, 1000, 1050};
+    private static final double[] TABLE_HOOD_US = { 1150, 1300, 1650, 1700, 2000};
 
 
     public Shooter(OpMode opMode, GamepadHelper gamepadHelper){
@@ -113,7 +136,8 @@ public class Shooter {
             double PID = pid.update(error);
 
             // Anti-RPM-drop boost for rapid fire (volts -> power)
-            double boost = error > DROP_THRESHOLD ? DROP_BOOST / batteryVoltage : 0;
+            double boostVolts = inAuto ? AUTO_DROP_BOOST : DROP_BOOST;
+            double boost = error > DROP_THRESHOLD ? boostVolts / batteryVoltage : 0;
 
             pow = feedforward + PID + boost;
             op.telemetry.addData("boost", boost > 0);
@@ -146,57 +170,34 @@ public class Shooter {
         op.telemetry.addData("hood (us)", us);
     }
 
-    public double getHoodAngle(double x) {
-//        x = Math.min(4000, x);
-//        // Coefficients extracted from the image
-//        double c4 = -4.99365E-14;  // x^4 coefficient
-//        double c3 =  5.66022E-10;  // x^3 coefficient
-//        double c2 = -0.00000233697;// x^2 coefficient
-//        double c1 =  0.00415686;   // x^1 coefficient
-//        double c0 = -1.68632;      // Constant (Intercept)
-//
-//        // Calculate the polynomial
-//        // y = c4*x^4 + c3*x^3 + c2*x^2 + c1*x + c0
-//        double y = (c4 * Math.pow(x, 4))
-//                + (c3 * Math.pow(x, 3))
-//                + (c2 * Math.pow(x, 2))
-//                + (c1 * x)
-//                + c0;
-//
-//        y = Math.min(1, Math.max(0, y));
-//        op.telemetry.addData("hood", y);
-//        return y;
-        return hoodAng;
+    /** Hood (us) for this distance (mm): the shot table, or the fixed hoodAng (Auto passes 0). */
+    public double getHoodAngle(double dist) {
+        if (!USE_SHOT_TABLE || dist <= 0) return hoodAng;
+        return interpolate(TABLE_DIST_MM, TABLE_HOOD_US, dist);
     }
 
-    public double getVelocity(double x) {
-//        op.telemetry.addData("x", x);
-//
-//        x = Math.min(4000, x);
-//        // Coefficients extracted from the image
-//        // Note: 'E' notation represents "times 10 to the power of"
-//        // --- OPTION 2: Coefficients from the graph screenshot (fbd08a) ---
-//        // Uncomment this block to use the other equation found in the UI
-//        double c4 = -3.24278E-11;
-//        double c3 =  3.7221E-7;
-//        double c2 = -0.00148636;
-//        double c1 =  2.56056;
-//        double c0 = -234.14161;
-//
-//        // Calculate the polynomial
-//        // y = c4*x^4 + c3*x^3 + c2*x^2 + c1*x + c0
-//        double y = (c4 * Math.pow(x, 4))
-//                + (c3 * Math.pow(x, 3))
-//                + (c2 * Math.pow(x, 2))
-//                + (c1 * x)
-//                + c0;
-//
-//        op.telemetry.addData("y", y);
-//
-//        y = Math.max(900, Math.min(1700,y));
-//        op.telemetry.addData("velocity", y);
-//        return y;
-        return Vel;
+    /** Flywheel speed (ticks/sec) for this distance (mm): the shot table, or the fixed Vel (Auto passes 0). */
+    public double getVelocity(double dist) {
+        if (!USE_SHOT_TABLE || dist <= 0) return Vel;
+        return interpolate(TABLE_DIST_MM, TABLE_VEL, dist);
+    }
+
+    /**
+     * Straight-line blend between the two table rows around x (xs sorted, smallest first).
+     * Below the first row / above the last: that row's value.
+     * Example: x = 700 sits between 625 (950) and 766 (965), 53% of the way -> 950 + 0.53 * 15 = 958.
+     */
+    static double interpolate(double[] xs, double[] ys, double x) {
+        int last = xs.length - 1;
+        if (x <= xs[0]) return ys[0];
+        if (x >= xs[last]) return ys[last];
+        for (int i = 1; i <= last; i++) {
+            if (x <= xs[i]) {
+                double t = (x - xs[i - 1]) / (xs[i] - xs[i - 1]);
+                return ys[i - 1] + t * (ys[i] - ys[i - 1]);
+            }
+        }
+        return ys[last];
     }
 
 
@@ -212,6 +213,26 @@ public class Shooter {
         }
     }
 
+    /**
+     * Moves rampTarget toward goal: up at SPINUP_RATE, down instantly. Turned on while still coasting, it
+     * starts from the speed the wheel is already at. Once at speed it IS the goal, so shots aren't slowed.
+     */
+    private double rampToward(double goal){
+        long now = System.nanoTime();
+        double dt = (lastRampNs == 0) ? 0 : Math.min(0.1, (now - lastRampNs) / 1e9);
+        lastRampNs = now;
+
+        if (goal <= 0) {
+            rampTarget = 0;
+        } else if (goal <= rampTarget) {
+            rampTarget = goal;                                  // slowing down / already there: no ramp
+        } else {
+            rampTarget = Math.max(rampTarget, Math.min(filteredVelocity, goal)); // pick up a coasting wheel
+            rampTarget = Math.min(goal, rampTarget + SPINUP_RATE * dt);
+        }
+        return rampTarget;
+    }
+
     public void updateShooter(double volts, double dist){
         batteryVoltage = volts > 0 ? volts : 12.0;  // guard against a bad voltage reading
         readVelocity();
@@ -223,10 +244,12 @@ public class Shooter {
         setHoodMicroseconds(getHoodAngle(dist));
         op.telemetry.addData("Shooter cfg (hoodAng / Vel / Kp)", "%.0f / %.0f / %.4f", hoodAng, Vel, Kp);
 
+        // Ramped target: climbs toward the real one at SPINUP_RATE, so turning on doesn't slam full power
+        double target = rampToward(runFlywheel ? getVelocity(dist) : 0);
         if(runFlywheel){
             // using distance to adjust setpoint
             //so regression is like f(turret.distWorld) whatever that f is linear quartic cubic
-            setFlywheelSpeed(getVelocity(dist));
+            setFlywheelSpeed(target);
 
         } else {
             // ion know why we got updateflywheel it can lwk js be here
@@ -235,7 +258,6 @@ public class Shooter {
 
         // ---- Graphable values (open the Graph tab in Panels) ----
         // Plain numbers so Panels can plot them; target reads 0 while the flywheel is off.
-        double target = runFlywheel ? getVelocity(dist) : 0;
         panels.addData("Target velocity", target);
         panels.addData("Current velocity", filteredVelocity);
         panels.addData("Error", target - filteredVelocity);

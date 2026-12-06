@@ -8,6 +8,8 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.teamcode.Helper.GamepadHelper;
 import org.firstinspires.ftc.teamcode.Helper.Turret;
 
@@ -64,12 +66,27 @@ public class Main extends OpMode {
 
         telemetry.addData("ALLIANCE", "%s   (gamepad1: B = red, X = blue)", localizer.RED_ALLIANCE ? "RED" : "BLUE");
         telemetry.addData("Aiming at", localizer.targetName());
+        // Did Auto hand over where it left the robot? If not, the robot must face +x right now.
+        if (localize.startedFromAuto) {
+            telemetry.addData("Start pose", "FROM AUTO: x %.0f  y %.0f mm, heading %.0f deg",
+                    localize.startPose.getX(DistanceUnit.MM), localize.startPose.getY(DistanceUnit.MM),
+                    localize.startPose.getHeading(AngleUnit.DEGREES));
+        } else {
+            telemetry.addData("Start pose", "none from Auto: (0, 0), robot must face +x (heading %.0f)",
+                    localizer.START_HEADING_DEG);
+        }
         telemetry.update();
     }
 
     @Override
     public void start() {
         localizer.chooseTarget(); // lock in the init choice (also picks up Panels edits made during init)
+        // Pose from Auto = real field heading, so "forward" is away from our driver station. The alliance
+        // was only just picked (init_loop), after the Drivetrain was built, so set it now.
+        if (localize.startedFromAuto) dt.useAllianceForward();
+        // Flywheel spins up (ramped, see Shooter.SPINUP_RATE) as soon as START is pressed; dpad right still
+        // toggles it. Turn off in Panels: Shooter -> ON_AT_START.
+        shoot.runFlywheel = Shooter.ON_AT_START;
     }
 
     @Override
@@ -109,9 +126,30 @@ public class Main extends OpMode {
                 Math.toDegrees(turret.getAngle()), Math.toDegrees(turret.getCommandedAngle()),
                 turret.isSettled() ? "" : "  (moving)");
         telemetry.addData("Turret servo pos", "%.3f", Turret.angleToPosition(turret.getCommandedAngle()));
-        // Tune Intake.FULL_CURRENT_AMPS from this: note the amps with 0-3 balls vs 4 while intaking
-        telemetry.addData("Intake current (A)", "%.2f  (4-ball threshold %.2f)  full: %s",
-                intake.getIntakeAmps(), Intake.FULL_CURRENT_AMPS, intake.isFull());
+        // Feedback wire: is the angle above REAL (measured) or the time-based guess?
+        if (!turret.hasFeedbackWire()) {
+            telemetry.addData("Turret angle source", "ESTIMATE (no turretAnalog in config)");
+        } else if (!Turret.feedbackCalibrated()) {
+            telemetry.addData("Turret angle source", "ESTIMATE (wire %.3f V, run Turret Calibrate)",
+                    turret.getFeedbackVolts());
+        } else {
+            telemetry.addData("Turret angle source", "%s  wire %.3f V  real %.1f  guess %.1f",
+                    turret.isUsingFeedback() ? "MEASURED" : "ESTIMATE (USE_FEEDBACK off)",
+                    turret.getFeedbackVolts(), Math.toDegrees(turret.getMeasuredAngle()),
+                    Math.toDegrees(turret.getEstimatedAngle()));
+        }
+        // Shot table: what the shooter is asking for at this distance (Shooter.USE_SHOT_TABLE)
+        double dist = localizeOut[localizer.DISTANCE];
+        telemetry.addData("Shot", "%.0f mm -> %.0f ticks/s, hood %.0f us   (flywheel now %.0f)%s",
+                dist, shoot.getVelocity(dist), shoot.getHoodAngle(dist), shoot.getMeasuredVelocity(),
+                Shooter.USE_SHOT_TABLE ? "" : "  [table OFF: fixed Vel/hoodAng]");
+        // Tune Intake.STOP_CURRENT_AMPS from this: note the amps with 3 balls vs 4 while intaking
+        telemetry.addData("Intake current (A)", "%.2f  (cutoff %.1f)  full: %s",
+                intake.getIntakeAmps(), Intake.STOP_CURRENT_AMPS, intake.isFull());
+        if (intake.getCutoffCount() > 0) {
+            telemetry.addData("Intake CUTOFF", "fired %d time(s), last at %.2f A",
+                    intake.getCutoffCount(), intake.getLastCutoffAmps());
+        }
 
         // Send telemetry once per loop so subsystems don't overwrite each other
         telemetry.update();

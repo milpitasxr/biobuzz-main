@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.Helper;
 
 import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.ServoImplEx;
@@ -13,9 +14,9 @@ import com.qualcomm.robotcore.hardware.ServoImplEx;
  * Angles are RADIANS relative to robot forward, counterclockwise positive (same as the localizer):
  *   0 = facing robot forward, +PI/2 = facing robot left.
  *
- * The servos don't report where they are, so the turret's CURRENT angle is an estimate: it moves toward
- * the commanded angle at MAX_SPEED_DEG_PER_S. The localizer needs that angle, because the Limelight
- * rides on the turret.
+ * The localizer needs the turret's CURRENT angle, because the Limelight rides on the turret.
+ *   With the feedback wire ("turretAnalog", calibrated): the REAL angle, read from one Axon's analog output.
+ *   Without it: an estimate that moves toward the commanded angle at MAX_SPEED_DEG_PER_S.
  */
 @Configurable
 public class Turret {
@@ -49,6 +50,18 @@ public class Turret {
     // Estimate within this of the target counts as "settled" (deg)
     public static double SETTLED_DEG = 1;
 
+    // ---------------- Analog feedback (one Axon's feedback wire -> a hub ANALOG port) ----------------
+    // Robot config: add an "Analog Input" named "turretAnalog" on the port the wire is in. Not in the config
+    // = the code keeps using the estimate. Get the two voltages from the "Turret Calibrate" OpMode:
+    // the wire's volts with the turret facing robot FORWARD, and facing exactly 90 deg LEFT.
+    // Both 0 = not calibrated yet: telemetry shows the volts, but the estimate is still used.
+    public static double FEEDBACK_V_FORWARD = 0;
+    public static double FEEDBACK_V_LEFT90 = 0;
+    public static boolean USE_FEEDBACK = true;      // false = ignore the wire, use the estimate
+    public static double FEEDBACK_FILTER = 0.3;     // 0 = raw reading, closer to 1 = smoother but laggier
+    // With feedback: settled = the REAL angle is within this of the command (deg), so camera frames match it
+    public static double FEEDBACK_SETTLED_DEG = 2;
+
     // goBILDA RGB indicator light: PWM 500-2500 us, and the color follows the pulse width.
     // Servo positions from goBILDA's color chart (product page). Tune live in Panels if a color looks off.
     public static double LED_OFF    = 0.0;    // dark
@@ -71,9 +84,15 @@ public class Turret {
     private double estimatedAngle = 0; // rad, where we think the turret is right now
     private long lastUpdateNs = 0;
 
+    private final AnalogInput feedback; // null if "turretAnalog" isn't in the robot config
+    private double feedbackVolts = Double.NaN;
+    private double measuredAngle = 0;   // rad, filtered, from the feedback wire
+    private boolean haveMeasurement = false;
+
     public Turret(OpMode op) {
         servoA = op.hardwareMap.get(ServoImplEx.class, "leftTurret");
         servoB = op.hardwareMap.get(ServoImplEx.class, "rightTurret");
+        feedback = op.hardwareMap.tryGet(AnalogInput.class, "turretAnalog");
 
         PwmControl.PwmRange range = new PwmControl.PwmRange(PWM_MIN_US, PWM_MAX_US);
         servoA.setPwmRange(range);
@@ -127,17 +146,63 @@ public class Turret {
         double left = commandedAngle - estimatedAngle; // NOT wrapped: the turret can't spin through its limits
         if (Math.abs(left) <= maxStep) estimatedAngle = commandedAngle;
         else estimatedAngle += Math.signum(left) * maxStep;
+
+        // Real angle from the feedback wire (if it's there and calibrated)
+        readFeedbackVolts();
+        if (feedbackCalibrated() && !Double.isNaN(feedbackVolts)) {
+            double raw = voltsToAngle(feedbackVolts);
+            measuredAngle = haveMeasurement ? FEEDBACK_FILTER * measuredAngle + (1 - FEEDBACK_FILTER) * raw : raw;
+            haveMeasurement = true;
+        }
     }
 
-    /** Where the turret is pointing right now (rad, robot-relative), estimated. */
-    public double getAngle() { return estimatedAngle; }
+    /** Where the turret is pointing right now (rad, robot-relative): measured if we can, else estimated. */
+    public double getAngle() { return isUsingFeedback() ? measuredAngle : estimatedAngle; }
 
     /** Where we told it to go (rad). */
     public double getCommandedAngle() { return commandedAngle; }
 
-    /** True when the turret should have finished moving, so the Limelight's view can be trusted. */
+    /** True when the turret is where it was told to go, so the Limelight's view can be trusted. */
     public boolean isSettled() {
+        if (isUsingFeedback()) {
+            return Math.abs(commandedAngle - measuredAngle) <= Math.toRadians(FEEDBACK_SETTLED_DEG);
+        }
         return Math.abs(commandedAngle - estimatedAngle) <= Math.toRadians(SETTLED_DEG);
+    }
+
+    // ---------------- Feedback wire ----------------
+
+    /** True if "turretAnalog" is in the robot config. */
+    public boolean hasFeedbackWire() { return feedback != null; }
+
+    /** True once FEEDBACK_V_FORWARD / FEEDBACK_V_LEFT90 are set (from Turret Calibrate). */
+    public static boolean feedbackCalibrated() {
+        return Math.abs(FEEDBACK_V_LEFT90 - FEEDBACK_V_FORWARD) > 0.05;
+    }
+
+    /** True when getAngle() is the REAL measured angle rather than the estimate. */
+    public boolean isUsingFeedback() {
+        return USE_FEEDBACK && feedback != null && feedbackCalibrated() && haveMeasurement;
+    }
+
+    /** Reads the feedback wire now (volts), or NaN if there is no wire. */
+    public double readFeedbackVolts() {
+        feedbackVolts = (feedback == null) ? Double.NaN : feedback.getVoltage();
+        return feedbackVolts;
+    }
+
+    /** Feedback volts from the last update() / readFeedbackVolts(), NaN if no wire. */
+    public double getFeedbackVolts() { return feedbackVolts; }
+
+    /** The measured angle (rad), even when it isn't being used. 0 until calibrated. */
+    public double getMeasuredAngle() { return measuredAngle; }
+
+    /** The time-based estimate (rad), even when the measured angle is being used. */
+    public double getEstimatedAngle() { return estimatedAngle; }
+
+    /** Feedback volts -> turret angle (rad), a straight line through the two calibration points. */
+    public static double voltsToAngle(double volts) {
+        return Math.toRadians(90 * (volts - FEEDBACK_V_FORWARD) / (FEEDBACK_V_LEFT90 - FEEDBACK_V_FORWARD));
     }
 
     /** Turret angle (rad) -> servo position (0-1). */

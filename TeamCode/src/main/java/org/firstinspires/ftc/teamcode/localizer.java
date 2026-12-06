@@ -9,8 +9,11 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+import com.pedropathing.math.Pose;
+
 import org.firstinspires.ftc.teamcode.Helper.RobustAverager;
 import org.firstinspires.ftc.teamcode.Helper.Turret;
+import org.firstinspires.ftc.teamcode.pedro.PoseStorage; // Auto (Pedro) saves its last pose here
 
 // Localization + turret aiming for Argon (biobuzz).
 //
@@ -56,6 +59,24 @@ public class localizer {
     // TeleOp without Auto: point the robot this way at init (deg, 0 = facing +x, 180 = facing -x, CCW +).
     public static double START_HEADING_DEG = 0;
 
+    // ---------------- Auto -> TeleOp ----------------
+    // Auto saves its last pose in PEDRO coordinates: inches, origin = field corner, (72, 72) = field center.
+    // Ours: mm, origin = HIVE center (= field center), +y = blue. Pedro is turned 90 deg CCW from ours:
+    //   x = -(pedroY - 72) * 25.4,   y = (pedroX - 72) * 25.4,   heading = pedroHeading + 90 deg
+    // Worked out from the red auto's own poses: only 90 puts both launch spots ~800 mm from a red CELL
+    // with the robot facing it (within 3 deg). Auto start (55, 9, 90) -> (1600, -432) mm, heading 180.
+    public static double PEDRO_CENTER_IN = 72;
+    public static double PEDRO_ROTATION_DEG = 90;
+
+    /** A Pedro pose from Auto (inches, field corner origin) -> our field pose (mm, HIVE center origin). */
+    public static Pose2D pedroToField(Pose p) {
+        double dx = (p.x() - PEDRO_CENTER_IN) * 25.4;
+        double dy = (p.y() - PEDRO_CENTER_IN) * 25.4;
+        double[] field = rotate(dx, dy, Math.toRadians(PEDRO_ROTATION_DEG));
+        double heading = normalize(p.heading() + Math.toRadians(PEDRO_ROTATION_DEG));
+        return new Pose2D(DistanceUnit.MM, field[0], field[1], AngleUnit.RADIANS, heading);
+    }
+
     // Where the turret's spin axis is, from the robot center (mm, +x = robot forward, +y = robot left)
     public static double TURRET_X = -63.43;
     public static double TURRET_Y = 0;
@@ -64,18 +85,39 @@ public class localizer {
     public static double CAMERA_X = 132;
     public static double CAMERA_Y = 0;
     // Lens height and pitch live in TagPose (CAMERA_HEIGHT_MM, CAMERA_PITCH_DEG)
-    // The 4 CELLs. x, y = AIM POINT (mm), from our CAD table.
-    //                                                  x         y      tag IDs
-    public static Goal BLUE_SCORE    = new Goal(-492.05,  324.05, 42, 43, 44, 45);
-    public static Goal BLUE_AUDIENCE = new Goal( 490.30,  324.05, 38, 39, 40, 41);
-    public static Goal RED_SCORE     = new Goal( 490.68, -315.80, 30, 31, 32, 33);
-    public static Goal RED_AUDIENCE  = new Goal(-489.79, -323.67, 34, 35, 36, 37);
+    // The 4 CELLs' AIM POINTS (mm), where the turret points. Started from our CAD table.
+    // Plain numbers so they're editable LIVE in Panels (localizer -> RED_SCORE_X, RED_SCORE_Y, ...):
+    // they're copied into the Goals every loop, so the turret re-aims the moment you change one.
+    // Panels edits are lost when the app restarts: copy the values that work back in here.
+    public static double BLUE_SCORE_X    = -492.05;
+    public static double BLUE_SCORE_Y    =  324.05;
+    public static double BLUE_AUDIENCE_X =  490.30;
+    public static double BLUE_AUDIENCE_Y =  324.05;
+    public static double RED_SCORE_X     =  490.68;
+    public static double RED_SCORE_Y     = -315.80;
+    public static double RED_AUDIENCE_X  = -489.79;
+    public static double RED_AUDIENCE_Y  = -323.67;
+
+    // final = not shown in Panels (edit the numbers above instead). Their x, y are refreshed from them.
+    public static final Goal BLUE_SCORE    = new Goal(BLUE_SCORE_X,    BLUE_SCORE_Y,    42, 43, 44, 45);
+    public static final Goal BLUE_AUDIENCE = new Goal(BLUE_AUDIENCE_X, BLUE_AUDIENCE_Y, 38, 39, 40, 41);
+    public static final Goal RED_SCORE     = new Goal(RED_SCORE_X,     RED_SCORE_Y,     30, 31, 32, 33);
+    public static final Goal RED_AUDIENCE  = new Goal(RED_AUDIENCE_X,  RED_AUDIENCE_Y,  34, 35, 36, 37);
+
+    /** Copies the Panels numbers into the Goals. Runs every loop (update) and in chooseTarget. */
+    static void applyAimPoints() {
+        BLUE_SCORE.x    = BLUE_SCORE_X;    BLUE_SCORE.y    = BLUE_SCORE_Y;
+        BLUE_AUDIENCE.x = BLUE_AUDIENCE_X; BLUE_AUDIENCE.y = BLUE_AUDIENCE_Y;
+        RED_SCORE.x     = RED_SCORE_X;     RED_SCORE.y     = RED_SCORE_Y;
+        RED_AUDIENCE.x  = RED_AUDIENCE_X;  RED_AUDIENCE.y  = RED_AUDIENCE_Y;
+    }
 
     // What we aim at. Fixed for now (goal choice is disconnected).
     public static Goal TARGET = RED_SCORE;
 
     /** Sets TARGET from RED_ALLIANCE + AIM_AT_SCORE. */
     public static void chooseTarget() {
+        applyAimPoints();
         if (RED_ALLIANCE) TARGET = AIM_AT_SCORE ? RED_SCORE : RED_AUDIENCE;
         else              TARGET = AIM_AT_SCORE ? BLUE_SCORE : BLUE_AUDIENCE;
     }
@@ -218,6 +260,7 @@ public class localizer {
         output[HEADING] = pose[2];
 
         // 4. Aim: vector from the TURRET AXIS (it spins there) to the target's aim point
+        applyAimPoints(); // pick up Panels edits to the aim points right away
         double[] turretOffset = rotate(TURRET_X, TURRET_Y, output[HEADING]);
         double aimDx = TARGET.x - (output[X] + turretOffset[0]);
         double aimDy = TARGET.y - (output[Y] + turretOffset[1]);
@@ -354,7 +397,7 @@ public class localizer {
         positionFixedOnce = false;
         lastFixNs = 0;
         startedFromAuto = false;
-        PoseStorage.currentPose = null; // don't let an old Auto pose come back on the next init
+        PoseStorage.currentPose = null; // don't let an old Auto pose come back on the next init (pedro.PoseStorage)
     }
 
     private void clearCameraAverages() {
@@ -382,11 +425,15 @@ public class localizer {
 
         Pose2D start = new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, START_HEADING_DEG);
         if (PoseStorage.isRecent()) {
-            start = PoseStorage.currentPose;
+            start = pedroToField(PoseStorage.currentPose); // Auto's last pose, converted to our field
             startedFromAuto = true;
         }
+        startPose = start;
         resetAndSet(start);
     }
+
+    /** The pose the Pinpoint was set to at init (from Auto, or 0,0,START_HEADING_DEG). For telemetry. */
+    public Pose2D startPose;
 
     /**
      * The Pinpoint keeps its pose between OpModes while powered, and can ignore a setPosition sent right
@@ -441,6 +488,7 @@ public class localizer {
     /** Everything to watch while testing (mm, degrees). Doesn't call telemetry.update(). */
     public void addTelemetry(Telemetry t) {
         t.addData("Target", targetName());
+        t.addData("Aim point x / y (mm)", "%.1f / %.1f   (Panels: localizer)", TARGET.x, TARGET.y);
         Goal score = RED_ALLIANCE ? RED_SCORE : BLUE_SCORE;
         Goal audience = RED_ALLIANCE ? RED_AUDIENCE : BLUE_AUDIENCE;
         t.addData("Cells", "SCORE %s   AUDIENCE %s", cellSummary(score), cellSummary(audience));
