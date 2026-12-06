@@ -129,7 +129,12 @@ public abstract class TipAutoBase extends OpMode {
     // Aim at the launch spots (degrees): straight at the hive. The second spot is the mirror image (270).
     // Shots left: lower LAUNCH1_HEADING. Right: raise it. Each degree is about 0.6 in at the cell.
     private static final double LAUNCH1_HEADING = 90;
-    private static final double LAUNCH2_HEADING = 360 - LAUNCH1_HEADING;
+    // Second launch spot only (launches 2-3, the tip 2 shots, and the 4th launch in the fallbacks): at x 59 the
+    // robot ended up over the mid line there, after the long drives to it. So it sits 3 in further from the line,
+    // at x 56 (its side is then about 6 in from the line), and turns 4 deg toward the cell (274 instead of 270)
+    // so the shot still goes at the middle of the cell. Shots left/right there: change LAUNCH2_HEADING.
+    private static final double LAUNCH2_X = 56;
+    private static final double LAUNCH2_HEADING = 274;
 
     // Scraper at the flowers (second flower and alliance flower).
     // It drops (with the intake on, like dpad down) on the way to the spot in front of the flower, once the
@@ -144,6 +149,11 @@ public abstract class TipAutoBase extends OpMode {
     // the back flower, where the robot spins about 175 deg on the short way there from the launch spot.
     private static final double SQUARE_UP_DEG = 3;
     private static final double SQUARE_UP_MAX_MS = 500;
+    // Squaring up also waits until the robot is centered on the flower, within this many inches sideways, so the
+    // scraper goes in the middle of the flower.
+    private static final double CENTER_TOLERANCE_IN = 0.5;
+    // Alliance flower center, y in Pedro inches: it spans y 43.65-50.35 in the visualizer field (was 47.2).
+    private static final double ALLIANCE_FLOWER_Y = 47.0;
     // The robot doesn't drive into a flower until the scraper has had this long to get all the way down since
     // it was told to drop (ms). It usually drops well before the robot gets there, so this rarely adds time.
     private static final double SCRAPER_DOWN_SETTLE_MS = 600;
@@ -189,77 +199,91 @@ public abstract class TipAutoBase extends OpMode {
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
+    // Field size in Pedro inches (the visualizer field: walls at 0 and 141.5)
+    private static final double FIELD = 141.5;
+
+    /**
+     * Every pose below is written for RED. For BLUE (blue() = true) the same auto is turned 180 deg around the middle
+     * of the field: the blue side of this field is the red side turned around (blue drivers on the far wall, blue
+     * flowers / loading zone / garden in the opposite corners), so x -> 141.5 - x, y -> 141.5 - y, heading + 180.
+     * Turning keeps every turn going the same way, so all the red clearances still hold.
+     */
+    private Pose fieldPose(double x, double y, double headingDeg) {
+        if (!blue()) return poseFactory.of(x, y, headingDeg);
+        return poseFactory.of(FIELD - x, FIELD - y, headingDeg + 180);
+    }
+
     // Start: the original spot (START_X = 55), back on the wall (y 9), facing 90. The first launch spot is 4 in right.
-    private final Pose start = poseFactory.of(START_X, 9, 90);
+    private final Pose start = fieldPose(START_X, 9, 90);
     // The first launch spot is (LAUNCH_X, LAUNCH1_Y) (settings above). The visualizer export had (55, 20.5).
     // LAUNCH1_HEADING (90, straight at the hive) aims the preloads.
-    private final Pose preloadlaunch = poseFactory.of(LAUNCH_X, LAUNCH1_Y, LAUNCH1_HEADING);
+    private final Pose preloadlaunch = fieldPose(LAUNCH_X, LAUNCH1_Y, LAUNCH1_HEADING);
     // The garden pickup ends at (GARDEN_X, GARDEN_Y) (settings above). The visualizer export had (8.5, 11).
-    private final Pose gardenpickup = poseFactory.of(GARDEN_X, GARDEN_Y, -90);
-    private final Pose gardenpickupControl1 = poseFactory.of(30, 21, 0);
-    private final Pose gardenpickupControl2 = poseFactory.of(GARDEN_X, 26, 0);
+    private final Pose gardenpickup = fieldPose(GARDEN_X, GARDEN_Y, -90);
+    private final Pose gardenpickupControl1 = fieldPose(30, 21, 0);
+    private final Pose gardenpickupControl2 = fieldPose(GARDEN_X, 26, 0);
     // 85, not the launch heading 90: 90 to 270 is exactly half a turn, so Pedro could turn either way.
     // 85 keeps the turn clockwise (through 0) like before; the robot starts it 5 deg ahead, which is fine.
-    private final Pose gardenpickupSegment1Start = poseFactory.of(GARDEN_X, GARDEN_Y, 85);
-    private final Pose gardenpickupSegment1End = poseFactory.of(GARDEN_X, GARDEN_Y, 270);
-    private final Pose gardenpickupSegment2Heading = poseFactory.of(GARDEN_X, GARDEN_Y, 270);
-    private final Pose gardentosecondlaunchStart = poseFactory.of(GARDEN_X, GARDEN_Y, 270);
-    // Second launch spot: (LAUNCH_X, LAUNCH2_Y) facing LAUNCH2_HEADING (settings above). The visualizer had (55, 121) facing 275.
-    private final Pose gardentosecondlaunch = poseFactory.of(LAUNCH_X, LAUNCH2_Y, LAUNCH2_HEADING);
+    private final Pose gardenpickupSegment1Start = fieldPose(GARDEN_X, GARDEN_Y, 85);
+    private final Pose gardenpickupSegment1End = fieldPose(GARDEN_X, GARDEN_Y, 270);
+    private final Pose gardenpickupSegment2Heading = fieldPose(GARDEN_X, GARDEN_Y, 270);
+    private final Pose gardentosecondlaunchStart = fieldPose(GARDEN_X, GARDEN_Y, 270);
+    // Second launch spot: (LAUNCH2_X, LAUNCH2_Y) facing LAUNCH2_HEADING (settings above). The visualizer had (55, 121) facing 275.
+    private final Pose gardentosecondlaunch = fieldPose(LAUNCH2_X, LAUNCH2_Y, LAUNCH2_HEADING);
     // Control points moved away from the hive (was 36,32 / 46,69 / 9,109): ~8 in of clearance instead of ~3
-    private final Pose gardentosecondlaunchControl1 = poseFactory.of(34, 34, 0);
-    private final Pose gardentosecondlaunchControl2 = poseFactory.of(42, 78, 0);
-    private final Pose gardentosecondlaunchControl3 = poseFactory.of(5, 123, 0);
+    private final Pose gardentosecondlaunchControl1 = fieldPose(34, 34, 0);
+    private final Pose gardentosecondlaunchControl2 = fieldPose(42, 78, 0);
+    private final Pose gardentosecondlaunchControl3 = fieldPose(5, 123, 0);
     // 275, not the launch heading 270: 270 to 90 is exactly half a turn, so Pedro could turn either way.
     // 275 keeps the turn counterclockwise (through 0) like before; the robot starts it 5 deg behind, which is fine.
-    private final Pose tosecondflowerStart = poseFactory.of(LAUNCH_X, LAUNCH2_Y, 275);
+    private final Pose tosecondflowerStart = fieldPose(LAUNCH2_X, LAUNCH2_Y, 275);
     // Back (second) flower: x = 46.75 is the flower's center in the visualizer field (it spans x 43.4-50.1).
     // The visualizer export had 47.2, about half an inch off.
-    private final Pose tosecondflower = poseFactory.of(BACK_FLOWER_X, 114, 90);
+    private final Pose tosecondflower = fieldPose(BACK_FLOWER_X, 114, 90);
     // Flower stops, further into the flower than the visualizer's (47.2, 121.5) / (20, 47.2), so the scraper
     // gets all the way in. Alliance flower: 3 in further (x 17); if the robot hits the flower first it holds there.
     // Back flower: 6 in further (y 127.5, was 124.5, which didn't push in enough), and the robot keeps pushing
     // into it for the whole intake wait instead of holding where it hit (see intoFlower).
-    private final Pose intakesecondflower = poseFactory.of(BACK_FLOWER_X, 127.5, 90);
-    private final Pose backoffsecondflower = poseFactory.of(BACK_FLOWER_X, 114, 90);
-    private final Pose backtosecondlaunchStart = poseFactory.of(BACK_FLOWER_X, 114, 90);
-    private final Pose backtosecondlaunch = poseFactory.of(LAUNCH_X, LAUNCH2_Y, LAUNCH2_HEADING);
+    private final Pose intakesecondflower = fieldPose(BACK_FLOWER_X, 127.5, 90);
+    private final Pose backoffsecondflower = fieldPose(BACK_FLOWER_X, 114, 90);
+    private final Pose backtosecondlaunchStart = fieldPose(BACK_FLOWER_X, 114, 90);
+    private final Pose backtosecondlaunch = fieldPose(LAUNCH2_X, LAUNCH2_Y, LAUNCH2_HEADING);
     // The turn back to the launch spot goes 90 -> 275 clockwise like before, then the last bit 275 -> 270
     // (90 -> 270 directly is exactly half a turn, either way).
-    private final Pose backtosecondlaunchTurn = poseFactory.of(LAUNCH_X, LAUNCH2_Y, 275);
-    private final Pose toallianceflower = poseFactory.of(28, 47.2, 180);
+    private final Pose backtosecondlaunchTurn = fieldPose(LAUNCH2_X, LAUNCH2_Y, 275);
+    private final Pose toallianceflower = fieldPose(28, ALLIANCE_FLOWER_Y, 180);
     // Control points moved away from the hive (was 8,109 / 47,89 / 26,58): ~8 in of clearance instead of ~5
-    private final Pose toallianceflowerControl1 = poseFactory.of(1, 115, 0);
-    private final Pose toallianceflowerControl2 = poseFactory.of(50, 85, 0);
-    private final Pose toallianceflowerControl3 = poseFactory.of(19, 53, 0);
-    private final Pose toallianceflowerSegment1Heading = poseFactory.of(28, 47.2, 270);
-    private final Pose toallianceflowerSegment2Start = poseFactory.of(28, 47.2, 270);
-    private final Pose toallianceflowerSegment2End = poseFactory.of(28, 47.2, 180);
-    private final Pose intakeallianceflower = poseFactory.of(17, 47.2, 180);
-    private final Pose backtofirstlaunchStart = poseFactory.of(17, 47.2, 180);
-    private final Pose backtofirstlaunch = poseFactory.of(LAUNCH_X, LAUNCH1_Y, LAUNCH1_HEADING); // same spot and aim as the preloads
-    private final Pose backtofirstlaunchControl1 = poseFactory.of(30, 47.2, 0);
-    private final Pose backtofirstlaunchControl2 = poseFactory.of(36, LAUNCH1_Y, 0);
-    private final Pose topushline = poseFactory.of(11, 65, -90);
+    private final Pose toallianceflowerControl1 = fieldPose(1, 115, 0);
+    private final Pose toallianceflowerControl2 = fieldPose(50, 85, 0);
+    private final Pose toallianceflowerControl3 = fieldPose(19, 53, 0);
+    private final Pose toallianceflowerSegment1Heading = fieldPose(28, ALLIANCE_FLOWER_Y, 270);
+    private final Pose toallianceflowerSegment2Start = fieldPose(28, ALLIANCE_FLOWER_Y, 270);
+    private final Pose toallianceflowerSegment2End = fieldPose(28, ALLIANCE_FLOWER_Y, 180);
+    private final Pose intakeallianceflower = fieldPose(17, ALLIANCE_FLOWER_Y, 180);
+    private final Pose backtofirstlaunchStart = fieldPose(17, ALLIANCE_FLOWER_Y, 180);
+    private final Pose backtofirstlaunch = fieldPose(LAUNCH_X, LAUNCH1_Y, LAUNCH1_HEADING); // same spot and aim as the preloads
+    private final Pose backtofirstlaunchControl1 = fieldPose(30, ALLIANCE_FLOWER_Y, 0);
+    private final Pose backtofirstlaunchControl2 = fieldPose(36, LAUNCH1_Y, 0);
+    private final Pose topushline = fieldPose(11, 65, -90);
     // Control points moved away from the hive corner (was 34,34 / 22,66): ~9 in of clearance instead of ~5
-    private final Pose topushlineControl1 = poseFactory.of(31, 28, 0);
-    private final Pose topushlineControl2 = poseFactory.of(20, 63, 0);
-    private final Pose topushlineSegment1Start = poseFactory.of(11, 65, 85); // 85 for a clockwise turn, like the garden
-    private final Pose topushlineSegment1End = poseFactory.of(11, 65, 270);
-    private final Pose topushlineSegment2Heading = poseFactory.of(11, 65, 270);
-    private final Pose pushpartnerandpark = poseFactory.of(11, 92, 270);
+    private final Pose topushlineControl1 = fieldPose(31, 28, 0);
+    private final Pose topushlineControl2 = fieldPose(20, 63, 0);
+    private final Pose topushlineSegment1Start = fieldPose(11, 65, 85); // 85 for a clockwise turn, like the garden
+    private final Pose topushlineSegment1End = fieldPose(11, 65, 270);
+    private final Pose topushlineSegment2Heading = fieldPose(11, 65, 270);
+    private final Pose pushpartnerandpark = fieldPose(11, 92, 270);
 
     // "2 Tip" only (Auto2Tip): from the second launch spot down the hive's left side, then
     // across under the partner to the push line. About 4.5 in from the hive and 3 in from the partner
     // (18 in robot, partner where the visualizer save puts it). Not part of the visualizer export.
-    private final Pose hivesidelow = poseFactory.of(30, 62, 270);
-    private final Pose secondlaunchtohivesideControl1 = poseFactory.of(30, 124, 0);
-    private final Pose secondlaunchtohivesideControl2 = poseFactory.of(30, 110, 0);
+    private final Pose hivesidelow = fieldPose(30, 62, 270);
+    private final Pose secondlaunchtohivesideControl1 = fieldPose(30, 124, 0);
+    private final Pose secondlaunchtohivesideControl2 = fieldPose(30, 110, 0);
 
     // "2.5 Failsafe" only (Auto2_5Failsafe): back off the alliance flower, then the "to alliance flower"
     // curve run backwards to the second launch spot, turning to 270 while still near the flower.
     // Same hive / partner clearance as that curve (about 6.5 in / 1 in for an 18 in robot).
-    private final Pose backoffallianceflower = poseFactory.of(28, 47.2, 180);
+    private final Pose backoffallianceflower = fieldPose(28, ALLIANCE_FLOWER_Y, 180);
 
     // "3 Tip Fallback" only (Auto3TipFallback): instead of the alliance flower, the partner's 4 preloads.
     // The partner robot is assumed against the left wall at x 0-18, y 76-94 (just below the loading zone), and its
@@ -268,9 +292,9 @@ public abstract class TipAutoBase extends OpMode {
     // (no turning), with its left side on the wall (x 9) so the intake covers the ball in the corner. It drives down
     // into the balls (scraper up, like the garden), stops pushing as soon as it hits them (no partner push), backs
     // up and drives straight back to the second launch spot for the 4th launch. About 17 in from the hive.
-    private final Pose partnerballsLineUp = poseFactory.of(9, 118, 270);    // scraper tip 6.5 in above the balls
-    private final Pose partnerballsIn = poseFactory.of(9, 109.5, 270);      // 2 in past touching (111.5): it holds on the hit
-    private final Pose partnerballsControl = poseFactory.of(30, 122, 0);
+    private final Pose partnerballsLineUp = fieldPose(9, 118, 270);    // scraper tip 6.5 in above the balls
+    private final Pose partnerballsIn = fieldPose(9, 109.5, 270);      // 2 in past touching (111.5): it holds on the hit
+    private final Pose partnerballsControl = fieldPose(30, 122, 0);
 
     public Path preloadlaunch() {
         return Paths.line(start, preloadlaunch).linear(start, preloadlaunch);
@@ -353,7 +377,10 @@ public abstract class TipAutoBase extends OpMode {
 
     /** "3 Tip Fallback": straight back to the second launch spot, still facing 270. */
     public Path partnertosecondlaunch() {
-        return Paths.curve(partnerballsLineUp, partnerballsControl, backtosecondlaunch).constant(backtosecondlaunch);
+        // Keeps facing 270 until it is off the wall (half way), then turns the last 4 deg to LAUNCH2_HEADING
+        return Paths.curve(partnerballsLineUp, partnerballsControl, backtosecondlaunch)
+                .heading(Interpolator.piecewise().until(0.5, Interpolator.constant(partnerballsLineUp))
+                        .until(1, Interpolator.linear(partnerballsLineUp, backtosecondlaunch)));
     }
 
     // =====================================================================================
@@ -382,6 +409,11 @@ public abstract class TipAutoBase extends OpMode {
 
     /** Which version this OpMode runs. */
     protected abstract Routine routine();
+
+    /** false = red (the poses as written), true = blue (the same auto turned 180 deg around the field center). */
+    protected boolean blue() {
+        return false;
+    }
 
     private Command autoRoutine() {
         switch (routine()) {
@@ -574,7 +606,7 @@ public abstract class TipAutoBase extends OpMode {
                 scraperDownIntakeOn(), // in case the robot never read as that close (does nothing if already down)
                 instant(() -> currentStep = name + " (squaring up, scraper going down)"),
                 parallel(
-                        race(waitUntil(() -> facing(lineUpSpot)), waitMs(SQUARE_UP_MAX_MS)),
+                        race(waitUntil(() -> facing(lineUpSpot) && centeredOn(lineUpSpot)), waitMs(SQUARE_UP_MAX_MS)),
                         waitUntil(() -> scraperDownTimer.milliseconds() >= SCRAPER_DOWN_SETTLE_MS)
                 )
         );
@@ -585,6 +617,17 @@ public abstract class TipAutoBase extends OpMode {
         double error = Math.toDegrees(follower.pose().heading() - pose.heading());
         error = ((error % 360) + 540) % 360 - 180; // wrap to -180..180
         return Math.abs(error) < SQUARE_UP_DEG;
+    }
+
+    /**
+     * True when the robot (and so the scraper) is within CENTER_TOLERANCE_IN, sideways, of the line the pose faces
+     * along: the line straight into the middle of the flower.
+     */
+    private boolean centeredOn(Pose pose) {
+        Pose robot = follower.pose();
+        double h = pose.heading();
+        double sideways = (robot.x() - pose.x()) * Math.sin(h) - (robot.y() - pose.y()) * Math.cos(h);
+        return Math.abs(sideways) < CENTER_TOLERANCE_IN;
     }
 
     /**
@@ -782,7 +825,8 @@ public abstract class TipAutoBase extends OpMode {
         follower.update();
         turret.update();
         Pose pose = follower.pose();
-        telemetry.addData("Place robot at", "the original spot, back on the wall, facing the hive (x %.1f  y 9.0  heading 90)", START_X);
+        telemetry.addData("Place robot at", "%s: the original spot, back on the wall, facing the hive (x %.1f  y %.1f  heading %.0f)",
+                blue() ? "BLUE" : "RED", start.x(), start.y(), Math.toDegrees(start.heading()));
         telemetry.addData("Robot reads", "x %.1f  y %.1f  heading %.1f",
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         telemetry.update();

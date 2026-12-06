@@ -7,9 +7,9 @@
   },
   "lines": [
     {
-      "id": "fs25-01",
+      "id": "p01",
       "kind": "atomic",
-      "name": "Preload launch (6 in forward)",
+      "name": "Preload launch (6 fwd, 4 right)",
       "color": "#ffc516",
       "locked": false,
       "endPoint": {
@@ -28,9 +28,9 @@
       "waitAfterName": ""
     },
     {
-      "id": "fs25-02",
+      "id": "p02",
       "kind": "atomic",
-      "name": "Garden pickup (into the wall, keeps pushing)",
+      "name": "Garden pickup (into the wall)",
       "color": "#f28e2b",
       "locked": false,
       "endPoint": {
@@ -78,13 +78,13 @@
       "waitAfterName": ""
     },
     {
-      "id": "fs25-03",
+      "id": "p03",
       "kind": "atomic",
       "name": "Garden to second launch",
       "color": "#e15759",
       "locked": false,
       "endPoint": {
-        "x": 59,
+        "x": 56,
         "y": 126.5
       },
       "controlPoints": [
@@ -104,7 +104,7 @@
       "heading": {
         "type": "linear",
         "startDeg": 270,
-        "endDeg": 270
+        "endDeg": 274
       },
       "waitBeforeMs": 0,
       "waitAfterMs": 0,
@@ -112,7 +112,7 @@
       "waitAfterName": ""
     },
     {
-      "id": "fs25-04",
+      "id": "p04",
       "kind": "atomic",
       "name": "To back flower (scraper drops)",
       "color": "#f472b6",
@@ -133,9 +133,9 @@
       "waitAfterName": ""
     },
     {
-      "id": "fs25-05",
+      "id": "p05",
       "kind": "atomic",
-      "name": "Intake back flower",
+      "name": "Into back flower (40% speed)",
       "color": "#b07aa1",
       "locked": false,
       "endPoint": {
@@ -153,7 +153,7 @@
       "waitAfterName": ""
     },
     {
-      "id": "fs25-06",
+      "id": "p06",
       "kind": "atomic",
       "name": "Back off back flower",
       "color": "#76b7b2",
@@ -173,13 +173,13 @@
       "waitAfterName": ""
     },
     {
-      "id": "fs25-07",
+      "id": "p07",
       "kind": "atomic",
       "name": "Back to second launch",
       "color": "#59a14f",
       "locked": false,
       "endPoint": {
-        "x": 59,
+        "x": 56,
         "y": 126.5
       },
       "controlPoints": [],
@@ -204,7 +204,7 @@
               "reversed": false,
               "parameters": {
                 "startDeg": 275,
-                "endDeg": 270
+                "endDeg": 274
               }
             }
           ]
@@ -216,14 +216,14 @@
       "waitAfterName": ""
     },
     {
-      "id": "fs25-08",
+      "id": "p08",
       "kind": "atomic",
       "name": "To alliance flower (scraper drops)",
       "color": "#4e79a7",
       "locked": false,
       "endPoint": {
         "x": 28,
-        "y": 47.2
+        "y": 47.0
       },
       "controlPoints": [
         {
@@ -270,14 +270,14 @@
       "waitAfterName": ""
     },
     {
-      "id": "fs25-09",
+      "id": "p09",
       "kind": "atomic",
-      "name": "Intake alliance flower",
+      "name": "Into alliance flower",
       "color": "#9c755f",
       "locked": false,
       "endPoint": {
         "x": 17,
-        "y": 47.2
+        "y": 47.0
       },
       "controlPoints": [],
       "heading": {
@@ -290,14 +290,14 @@
       "waitAfterName": ""
     },
     {
-      "id": "fs25-10",
+      "id": "p10",
       "kind": "atomic",
       "name": "Back off alliance flower",
       "color": "#bab0ac",
       "locked": false,
       "endPoint": {
         "x": 28,
-        "y": 47.2
+        "y": 47.0
       },
       "controlPoints": [],
       "heading": {
@@ -310,13 +310,13 @@
       "waitAfterName": ""
     },
     {
-      "id": "fs25-11",
+      "id": "p11",
       "kind": "atomic",
       "name": "Alliance flower to second launch",
       "color": "#edc948",
       "locked": false,
       "endPoint": {
-        "x": 59,
+        "x": 56,
         "y": 126.5
       },
       "controlPoints": [
@@ -344,7 +344,7 @@
               "reversed": false,
               "parameters": {
                 "startDeg": 180,
-                "endDeg": 270
+                "endDeg": 274
               }
             },
             {
@@ -352,7 +352,7 @@
               "endProgress": 1,
               "interpolationType": "constant",
               "parameters": {
-                "degrees": 270
+                "degrees": 274
               }
             }
           ]
@@ -577,7 +577,7 @@
   "sequence": [
     {
       "kind": "path",
-      "lineId": "fs25-01"
+      "lineId": "p01"
     },
     {
       "kind": "wait",
@@ -587,17 +587,17 @@
     },
     {
       "kind": "path",
-      "lineId": "fs25-02"
+      "lineId": "p02"
     },
     {
       "kind": "wait",
       "id": "w2",
-      "name": "Garden: 0.8 s intake",
+      "name": "Garden: 0.8 s intake, pushing the wall",
       "durationMs": 800
     },
     {
       "kind": "path",
-      "lineId": "fs25-03"
+      "lineId": "p03"
     },
     {
       "kind": "wait",
@@ -607,25 +607,25 @@
     },
     {
       "kind": "path",
-      "lineId": "fs25-04"
+      "lineId": "p04"
     },
     {
       "kind": "path",
-      "lineId": "fs25-05"
+      "lineId": "p05"
     },
     {
       "kind": "wait",
       "id": "w5",
-      "name": "Back flower: 1.8 s intake, keeps pushing in",
+      "name": "Back flower: 3 wiggles (1.5 s) + 0.3 s pushed in",
       "durationMs": 1800
     },
     {
       "kind": "path",
-      "lineId": "fs25-06"
+      "lineId": "p06"
     },
     {
       "kind": "path",
-      "lineId": "fs25-07"
+      "lineId": "p07"
     },
     {
       "kind": "wait",
@@ -635,25 +635,25 @@
     },
     {
       "kind": "path",
-      "lineId": "fs25-08"
+      "lineId": "p08"
     },
     {
       "kind": "path",
-      "lineId": "fs25-09"
+      "lineId": "p09"
     },
     {
       "kind": "wait",
       "id": "w9",
-      "name": "Alliance flower: 0.8 s intake",
-      "durationMs": 800
+      "name": "Alliance flower: 2 wiggles (1.0 s)",
+      "durationMs": 1000
     },
     {
       "kind": "path",
-      "lineId": "fs25-10"
+      "lineId": "p10"
     },
     {
       "kind": "path",
-      "lineId": "fs25-11"
+      "lineId": "p11"
     },
     {
       "kind": "wait",
@@ -669,7 +669,7 @@
     "yVelocity": 65,
     "aVelocity": 3.141592653589793,
     "kFriction": 0.1,
-    "rWidth": 18,
+    "rWidth": 16,
     "rHeight": 18,
     "safetyMargin": 1,
     "maxAcceleration": 60,
@@ -677,5 +677,5 @@
     "fieldMap": "biobuzz.webp"
   },
   "version": "1.5.0",
-  "timestamp": "2026-12-05T11:49:16.312073Z"
+  "timestamp": "2026-12-06T09:05:48.104693Z"
 }
