@@ -30,6 +30,7 @@ import org.firstinspires.ftc.teamcode.Helper.GamepadHelper;
 import org.firstinspires.ftc.teamcode.Helper.Turret;
 import org.firstinspires.ftc.teamcode.Intake;
 import org.firstinspires.ftc.teamcode.Shooter;
+import org.firstinspires.ftc.teamcode.localizer;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.pedro.PoseStorage;
 
@@ -203,7 +204,7 @@ public abstract class TipAutoBase extends OpMode {
     private static final double FIELD = 141.5;
 
     /**
-     * Every pose below is written for RED. For BLUE (blue() = true) the same auto is turned 180 deg around the middle
+     * Every pose below is written for RED. For BLUE (localizer.RED_ALLIANCE = false) the same auto is turned 180 deg around the middle
      * of the field: the blue side of this field is the red side turned around (blue drivers on the far wall, blue
      * flowers / loading zone / garden in the opposite corners), so x -> 141.5 - x, y -> 141.5 - y, heading + 180.
      * Turning keeps every turn going the same way, so all the red clearances still hold.
@@ -383,6 +384,28 @@ public abstract class TipAutoBase extends OpMode {
                         .until(1, Interpolator.linear(partnerballsLineUp, backtosecondlaunch)));
     }
 
+    // "Top Corner" only (AutoTopCorner): starts in the top-left corner (red; blue is turned around like every
+    // pose): back on the top wall, side on the left wall, facing down at the hive. 16 in wide x 18 in long robot,
+    // so its center is 8 in off the side wall and 9 in off the top wall. Not in the loading zone (that stops at
+    // y 119.2, the robot starts at 123.5 and up). It drops down off the top wall first, so it passes about 2.6 in
+    // under the top flower, to the normal second launch spot. After the shot it parks partly in the loading zone
+    // (x 0-11.3, y 95-119 on the left wall): robot x 4-20, about 4 in off the left wall.
+    private final Pose topcornerstart = fieldPose(8, 132.5, 270);
+    private final Pose topcornerControl = fieldPose(24, 122, 0);
+    private final Pose topcornerpark = fieldPose(12, 112, 270);
+
+    /** "Top Corner": from the corner to the second launch spot (270 -> LAUNCH2_HEADING). */
+    public Path topcornertolaunch() {
+        return Paths.curve(topcornerstart, topcornerControl, backtosecondlaunch).linear(topcornerstart, backtosecondlaunch);
+    }
+
+    /** "Top Corner": from the second launch spot to the park in the loading zone, facing 270. */
+    public Path secondlaunchtopark() {
+        return Paths.line(backtosecondlaunch, topcornerpark)
+                .heading(Interpolator.piecewise().until(0.5, Interpolator.linear(backtosecondlaunch, topcornerpark))
+                        .until(1, Interpolator.constant(topcornerpark)));
+    }
+
     // =====================================================================================
     // The auto routine: paths in visualizer order, with the mechanism actions between them.
     // =====================================================================================
@@ -401,18 +424,34 @@ public abstract class TipAutoBase extends OpMode {
          *  (against the partner's top side) instead of the alliance flower. Much shorter trip, no turning. */
         PARTNER_FALLBACK,
         /** "Shooter Tune": only the first drive (to the first launch spot, LAUNCH1_Y), then it stops and stays put. */
-        SHOOTER_TUNE
+        SHOOTER_TUNE,
+        /** "Top Corner": starts in the top-left corner, drives to the second launch spot, waits for the partner's
+         *  tip (TOP_CORNER_SHOOT_AT_S), shoots its preloads at the cell that is up after that tip, then parks in
+         *  the loading zone. */
+        TOP_CORNER
     }
 
     // "Shooter Tune": how long the robot holds the end spot to settle before the drive motors turn off (ms)
     private static final double TUNE_SETTLE_MS = 500;
+    // "Top Corner": the shot doesn't start before this many seconds into auto, so the partner's preload tip has
+    // happened and the cell this spot aims at is the one that's up. Shot ~2.5 s, park ~2 s after that.
+    private static final double TOP_CORNER_SHOOT_AT_S = 6;
 
     /** Which version this OpMode runs. */
     protected abstract Routine routine();
 
-    /** false = red (the poses as written), true = blue (the same auto turned 180 deg around the field center). */
+    /** Where this auto starts: the top-left corner for "Top Corner", the original spot for every other one. */
+    private Pose startPose() {
+        return routine() == Routine.TOP_CORNER ? topcornerstart : start;
+    }
+
+    /**
+     * The alliance comes from localizer.RED_ALLIANCE, the same constant TeleOp uses (turret target, field-centric
+     * forward, Fallbacks corners), so changing it in localizer.java switches everything. Read when INIT is pressed.
+     * false = red (the poses as written), true = blue (the same auto turned 180 deg around the field center).
+     */
     protected boolean blue() {
-        return false;
+        return !localizer.RED_ALLIANCE;
     }
 
     private Command autoRoutine() {
@@ -445,6 +484,18 @@ public abstract class TipAutoBase extends OpMode {
                         launch(),
                         // No park: the robot stays at the second launch spot (its time went to the back flower)
                         instant(() -> shooter.runFlywheel = false),
+                        done()
+                );
+            case TOP_CORNER:
+                return sequential(
+                        mark("To launch"),
+                        drive("Corner to second launch spot", topcornertolaunch()),
+                        instant(() -> currentStep = String.format("Waiting for the tip (shoots at %.0f s)", TOP_CORNER_SHOOT_AT_S)),
+                        waitUntil(() -> autoTimer.seconds() >= TOP_CORNER_SHOOT_AT_S),
+                        launch(),
+                        instant(() -> shooter.runFlywheel = false),
+                        mark("Park"),
+                        drive("Park in the loading zone", secondlaunchtopark()),
                         done()
                 );
             case PARTNER_FALLBACK:
@@ -798,7 +849,7 @@ public abstract class TipAutoBase extends OpMode {
         Scheduler.reset();
 
         follower = Constants.create(hardwareMap);
-        follower.setPose(start);
+        follower.setPose(startPose());
         follower.update();
 
         // The subsystems take a GamepadHelper, but Auto never calls its update(), so no button ever fires.
@@ -825,8 +876,13 @@ public abstract class TipAutoBase extends OpMode {
         follower.update();
         turret.update();
         Pose pose = follower.pose();
-        telemetry.addData("Place robot at", "%s: the original spot, back on the wall, facing the hive (x %.1f  y %.1f  heading %.0f)",
-                blue() ? "BLUE" : "RED", start.x(), start.y(), Math.toDegrees(start.heading()));
+        Pose s = startPose();
+        telemetry.addData("Place robot at", "%s: %s (x %.1f  y %.1f  heading %.0f)",
+                blue() ? "BLUE" : "RED",
+                routine() == Routine.TOP_CORNER
+                        ? "the corner on the far wall, back on that wall, side on the side wall, facing the hive"
+                        : "the original spot, back on the wall, facing the hive",
+                s.x(), s.y(), Math.toDegrees(s.heading()));
         telemetry.addData("Robot reads", "x %.1f  y %.1f  heading %.1f",
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         telemetry.update();

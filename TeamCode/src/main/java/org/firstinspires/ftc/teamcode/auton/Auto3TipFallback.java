@@ -15,7 +15,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
  * intake wait (no partner push), backs up and drives straight back to fire them from the second launch spot,
  * at the same cell as launches 2-3. No park. About 2.4 s shorter than 2.5 Failsafe.
  *
- * It is a complete auto: everything comes from TipAutoBase. Start at the original spot, (55, 9) facing 90.
+ * It is a complete auto: everything comes from TipAutoBase. Start at the original spot, (55, 9) facing 90. Red or blue: localizer.RED_ALLIANCE.
  */
 @Autonomous(name = "3 Tip Fallback", group = "Pedro", preselectTeleOp = "Main")
 public class Auto3TipFallback extends TipAutoBase {

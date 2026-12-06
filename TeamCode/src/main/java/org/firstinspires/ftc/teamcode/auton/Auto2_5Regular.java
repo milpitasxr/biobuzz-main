@@ -8,7 +8,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
  * tip. Then it pushes the partner and parks.
  *
  * It is a complete auto: the shooter (PID holding Shooter.Vel), intake, status lights, telemetry and the
- * settings all come from TipAutoBase. Start at the original spot, (55, 9) facing 90.
+ * settings all come from TipAutoBase. Start at the original spot, (55, 9) facing 90. Red or blue: localizer.RED_ALLIANCE.
  */
 @Autonomous(name = "2.5 Regular", group = "Pedro", preselectTeleOp = "Main")
 public class Auto2_5Regular extends TipAutoBase {
