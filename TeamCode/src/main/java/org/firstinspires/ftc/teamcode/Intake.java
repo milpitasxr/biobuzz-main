@@ -17,8 +17,8 @@ public class Intake {
     Servo scraperLeft;
     Servo scraperRight;
 
-    public static double downl = 0.05;
-    public static double downr = 0.95;
+    public static double downl = 0.03;
+    public static double downr = 0.97;
 
     public static double upl = 0.35;
     public static double upr = 0.65;
@@ -27,7 +27,8 @@ public class Intake {
     public static double emergencyr = 0.45;
 
     OpMode op;
-    GamepadHelper xbox;
+    GamepadHelper xbox;        // gamepad1: intake / outtake / shoot / stop
+    GamepadHelper scraperPad;  // gamepad2: scraper positions
 
     DigitalChannel laser;
 
@@ -45,9 +46,16 @@ public class Intake {
     boolean ballSeenLastLoop = false;
 
 
+    /** One controller for everything (Auto uses this; it never presses buttons). */
     public Intake(OpMode opmode, GamepadHelper gamepad){
+        this(opmode, gamepad, gamepad);
+    }
+
+    /** @param driver intake buttons (gamepad1)   @param scraperPad scraper buttons (gamepad2) */
+    public Intake(OpMode opmode, GamepadHelper driver, GamepadHelper scraperPad){
         op = opmode;
-        xbox = gamepad;
+        xbox = driver;
+        this.scraperPad = scraperPad;
 
         // intakeAction is static, so clear whatever the last OpMode run left behind
         intakeAction = "NULL";
@@ -69,8 +77,9 @@ public class Intake {
 
     public void chooseAction(){
         // edge == 1 means the button was just pressed this loop
-        // X = stop, A = intake, B = outtake everything, Y = shoot
-        
+        // gamepad1: X = stop, A = intake, B = outtake everything, Y = shoot
+        // gamepad2: dpad up = scraper up, dpad left = emergency, dpad down = scraper down (scraper only)
+
         if(xbox.edge.get("x") == 1){
             intakeAction = "NULL";
         }
@@ -83,15 +92,14 @@ public class Intake {
         if(xbox.edge.get("y") == 1){
             intakeAction = "SHOOT";
         }
-        if(xbox.edge.get("dpad_up") == 1){
+        if(scraperPad.edge.get("dpad_up") == 1){
             scraperUp();
         }
-        if(xbox.edge.get("dpad_left") == 1){
+        if(scraperPad.edge.get("dpad_left") == 1){
             scraperEmergency();
         }
-        if(xbox.edge.get("dpad_down") == 1){
-            scraperDown();
-            intakeAction = "INTAKE";  // scraper down = start intaking
+        if(scraperPad.edge.get("dpad_down") == 1){
+            scraperDown();  // scraper only: gamepad1 starts/stops the intake
         }
     }
     public void updateIntake(){

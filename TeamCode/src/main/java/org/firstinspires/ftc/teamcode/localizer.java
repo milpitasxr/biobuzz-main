@@ -94,7 +94,7 @@ public class localizer {
     public static double BLUE_AUDIENCE_X =  490.30;
     public static double BLUE_AUDIENCE_Y =  324.05;
     public static double RED_SCORE_X     =  490.68;
-    public static double RED_SCORE_Y     = -315.80;
+    public static double RED_SCORE_Y     = -320.80;
     public static double RED_AUDIENCE_X  = -489.79;
     public static double RED_AUDIENCE_Y  = -323.67;
 
@@ -384,6 +384,16 @@ public class localizer {
         positionFixedOnce = false;
         lastFixNs = 0;
         startedFromAuto = false;
+        poseSetByHand = false;
+    }
+
+    /** True after a gamepad2 corner reset (Fallbacks): the pose counts as real, so the turret aims. */
+    public boolean poseSetByHand = false;
+
+    /** Gamepad2 corner fallback: the robot is at this known pose (mm, rad), position AND heading. */
+    public void setKnownPose(double x, double y, double heading) {
+        resetPose(x, y, heading);
+        poseSetByHand = true;
     }
 
     /**
@@ -397,6 +407,7 @@ public class localizer {
         positionFixedOnce = false;
         lastFixNs = 0;
         startedFromAuto = false;
+        poseSetByHand = false;
         PoseStorage.currentPose = null; // don't let an old Auto pose come back on the next init (pedro.PoseStorage)
     }
 
@@ -511,16 +522,10 @@ public class localizer {
             t.addData("Camera avg robot x / y", "-- no samples yet%s",
                     turretSettled ? "" : "  (turret moving, paused)");
         }
-        t.addData("Camera sees tags", cameraPoseValid ? String.valueOf(tags.usedTags().size()) : "none this frame");
-        StringBuilder used = new StringBuilder();
-        for (TagPose.Seen s : tags.usedTags()) {
-            used.append(String.format("%d(%s %.0fmm) ", s.tag.id, s.spot == s.tag.high ? "H" : "L", s.height));
-        }
-        t.addData("Tags seen / used", "%d / %s", tags.seenTags().size(), used.length() == 0 ? "-" : used.toString());
-        StringBuilder ignored = new StringBuilder();
-        for (TagPose.Seen s : tags.seenTags()) if (!tags.usedTags().contains(s)) ignored.append(s.tag.id).append(' ');
-        if (ignored.length() > 0) t.addData("Tags ignored", ignored.toString());
-        addTagDiagnostics(t);
+        // Tag COUNTS only. The per-tag lines (IDs, H/L heights, ignored list, addTagDiagnostics) were removed
+        // from the screen; call addTagDiagnostics(t) here again when checking the camera math tag by tag.
+        t.addData("Tags seen / used", "%d / %s", tags.seenTags().size(),
+                cameraPoseValid ? String.valueOf(tags.usedTags().size()) : "none this frame");
         t.addData("Localized", "%s  (heading: Pinpoint only)%s", isLocalized(),
                 startedFromAuto ? "  [pose from Auto]" : "");
 //        t.addData("Samples", "x/y %d/%d  heading %d/%d%s",

@@ -122,7 +122,19 @@ public class Turret {
      */
     public void aimAt(double targetAngle) {
         // AIM_SIGN = -1 would negate the target the localizer asks for. Should stay +1.
-        aimTarget = reachableAngle(AIM_SIGN * targetAngle);
+        requestedAngle = AIM_SIGN * targetAngle;
+        aimTarget = reachableAngle(requestedAngle);
+    }
+
+    // The turret isn't full 360: it stops at MIN/MAX_ANGLE_DEG. Within this many degrees of a stop (or asked
+    // to go past one) counts as "at the edge" -> left light RED. Turn the robot toward the target to clear it.
+    private static final double EDGE_MARGIN_DEG = 5;
+    private double requestedAngle = 0; // rad, what the localizer asked for BEFORE clamping to the stops
+
+    /** True when the aim is at, or past, either end of the turret's travel (it can't follow further). */
+    public boolean isAtEdge() {
+        double deg = Math.toDegrees(requestedAngle);
+        return deg >= MAX_ANGLE_DEG - EDGE_MARGIN_DEG || deg <= MIN_ANGLE_DEG + EDGE_MARGIN_DEG;
     }
 
     /**
@@ -231,25 +243,37 @@ public class Turret {
     }
 
     /**
-     * LEFT light = localization:  GREEN Pinpoint + Limelight,  BLUE Pinpoint only,  OFF nothing.
+     * LEFT light = turret + localization, first match wins:
+     *   RED            turret at the edge of its travel (can't turn further toward the target)
+     *   GREEN          Pinpoint + Limelight
+     *   BLUE           Pinpoint only
+     *   OFF            nothing
      * RIGHT light = game pieces / shooter, first match wins:
-     *   PURPLE  shooting right now (balls going through the shooter)
-     *   GREEN   4 balls + flywheel on
-     *   CYAN    4 balls + flywheel off
-     *   RED     not 4 balls
+     *   PURPLE         shooting right now (balls going through the shooter)
+     *   FLASHING RED   flywheel on but NOT at the shot table's speed yet (don't shoot)
+     *   GREEN          4 balls + flywheel at speed
+     *   CYAN           4 balls + flywheel off
+     *   RED            not 4 balls
      */
-    public void setLeds(Localization localization, boolean fullLoad, boolean flywheelOn, boolean shooting) {
-        switch (localization) {
-            case ODOMETRY_AND_LIMELIGHT: led1.setPosition(LED_GREEN); break;
-            case ODOMETRY_ONLY:          led1.setPosition(LED_BLUE);  break;
-            default:                     led1.setPosition(LED_OFF);   break;
+    public void setLeds(Localization localization, boolean turretAtEdge,
+                        boolean fullLoad, boolean flywheelOn, boolean flywheelAtSpeed, boolean shooting) {
+        if (turretAtEdge) {
+            led1.setPosition(LED_RED);
+        } else {
+            switch (localization) {
+                case ODOMETRY_AND_LIMELIGHT: led1.setPosition(LED_GREEN); break;
+                case ODOMETRY_ONLY:          led1.setPosition(LED_BLUE);  break;
+                default:                     led1.setPosition(LED_OFF);   break;
+            }
         }
 
+        boolean flashOn = (System.nanoTime() / 125_000_000L) % 2 == 0; // 4 flashes a second
         double right;
-        if (shooting)                    right = LED_PURPLE;
-        else if (fullLoad && flywheelOn) right = LED_GREEN;
-        else if (fullLoad)               right = LED_CYAN;
-        else                             right = LED_RED;
+        if (shooting)                         right = LED_PURPLE;
+        else if (flywheelOn && !flywheelAtSpeed) right = flashOn ? LED_RED : LED_OFF;
+        else if (fullLoad && flywheelOn)      right = LED_GREEN;
+        else if (fullLoad)                    right = LED_CYAN;
+        else                                  right = LED_RED;
         led2.setPosition(right);
     }
 }

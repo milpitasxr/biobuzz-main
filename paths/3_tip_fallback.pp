@@ -222,7 +222,7 @@
       "color": "#4e79a7",
       "locked": false,
       "endPoint": {
-        "x": 12,
+        "x": 9,
         "y": 118
       },
       "controlPoints": [
@@ -247,7 +247,7 @@
       "color": "#9c755f",
       "locked": false,
       "endPoint": {
-        "x": 12,
+        "x": 9,
         "y": 109.5
       },
       "controlPoints": [],
@@ -267,7 +267,7 @@
       "color": "#bab0ac",
       "locked": false,
       "endPoint": {
-        "x": 12,
+        "x": 9,
         "y": 118
       },
       "controlPoints": [],
@@ -517,22 +517,22 @@
     },
     {
       "id": "partner-preloads",
-      "name": "Partner's 4 preloads (against its top side)",
+      "name": "Partner's 4 preloads (against its top side, from the wall)",
       "vertices": [
         {
-          "x": 6,
+          "x": 0,
           "y": 94
         },
         {
-          "x": 18,
+          "x": 12,
           "y": 94
         },
         {
-          "x": 18,
+          "x": 12,
           "y": 97
         },
         {
-          "x": 6,
+          "x": 0,
           "y": 97
         }
       ],
@@ -548,8 +548,8 @@
     {
       "kind": "wait",
       "id": "w1",
-      "name": "Launch 1: 0.3 s settle + 2 s feed (tip 1)",
-      "durationMs": 2300
+      "name": "Launch 1: 0.5 s settle + 2 s feed (tip 1)",
+      "durationMs": 2500
     },
     {
       "kind": "path",
@@ -568,8 +568,8 @@
     {
       "kind": "wait",
       "id": "w3",
-      "name": "Launch 2: 0.3 s settle + 2 s feed",
-      "durationMs": 2300
+      "name": "Launch 2: 0.5 s settle + 2 s feed",
+      "durationMs": 2500
     },
     {
       "kind": "path",
@@ -596,8 +596,8 @@
     {
       "kind": "wait",
       "id": "w7",
-      "name": "Launch 3: 0.3 s settle + 2 s feed (tip 2)",
-      "durationMs": 2300
+      "name": "Launch 3: 0.5 s settle + 2 s feed (tip 2)",
+      "durationMs": 2500
     },
     {
       "kind": "path",
@@ -624,8 +624,8 @@
     {
       "kind": "wait",
       "id": "w11",
-      "name": "Launch 4: 0.3 s settle + 2 s feed (partner's balls)",
-      "durationMs": 2300
+      "name": "Launch 4: 0.5 s settle + 2 s feed (partner's balls)",
+      "durationMs": 2500
     }
   ],
   "fieldPoints": [],

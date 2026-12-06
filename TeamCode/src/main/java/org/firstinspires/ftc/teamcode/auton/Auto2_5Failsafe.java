@@ -9,7 +9,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
  * No park after that: its time went to the back flower (BACK_FLOWER_WAIT_MS), so the robot ends at that spot.
  *
  * It is a complete auto: the shooter (PID holding Shooter.Vel), intake, status lights, telemetry and the
- * settings all come from TipAutoBase. Start at (55, 9) facing 90.
+ * settings all come from TipAutoBase. Start at the original spot, (55, 9) facing 90.
  */
 @Autonomous(name = "2.5 Failsafe", group = "Pedro", preselectTeleOp = "Main")
 public class Auto2_5Failsafe extends TipAutoBase {

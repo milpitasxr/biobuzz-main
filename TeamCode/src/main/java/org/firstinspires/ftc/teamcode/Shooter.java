@@ -56,9 +56,13 @@ public class Shooter {
     // Turning on, the target speed climbs at this rate (ticks/sec per second) instead of jumping to Vel.
     // Both flywheel motors slammed to full power at once (e.g. at START, with the turret also moving) can sag
     // the battery enough to reboot the Control Hub. 1500 = 0 -> 975 in about 0.65 s. Higher = faster spin-up.
-    public static double SPINUP_RATE = 1500;
+    public static double SPINUP_RATE = 800;
     // Teleop: flywheel turns itself on at START (dpad right still toggles it). false = starts off.
     public static boolean ON_AT_START = true;
+    // Flywheel within this many ticks/sec of the shot table's speed counts as "at speed" (right light)
+    public static double AT_SPEED_TOLERANCE = 50;
+    /** True when the flywheel is on and at the shot table's speed for the current distance. */
+    public boolean atSpeed = false;
     private double rampTarget = 0;   // the target speed being sent right now (ticks/sec)
     private long lastRampNs = 0;
 
@@ -84,9 +88,15 @@ public class Shooter {
     // farther than the last: that end row's values (no guessing outside what was measured).
     // To add a point: put it in all three lists, in distance order.
     public static boolean USE_SHOT_TABLE = true;  // false = fixed Vel / hoodAng everywhere (Panels)
-    private static final double[] TABLE_DIST_MM = {  487,  684,  809,  900, 1080};
-    private static final double[] TABLE_VEL     = {  925,  950, 1000, 1000, 1050};
-    private static final double[] TABLE_HOOD_US = { 1150, 1300, 1650, 1700, 2000};
+
+    // ---------------- Gamepad2 fallback: fixed shot ----------------
+    // Fallbacks (gamepad2: both triggers + Y) turns the table off and shoots this everywhere until pressed again.
+    public static double FALLBACK_VEL = 1000;
+    public static double FALLBACK_HOOD_US = 1750;
+    public boolean fixedShotFallback = false;
+    private static final double[] TABLE_DIST_MM = {  500,  625,  766, 1032, 1200, 1380};
+    private static final double[] TABLE_VEL     = {  900,  950,  965, 1000, 1050, 1050};
+    private static final double[] TABLE_HOOD_US = { 1100, 1325, 1425, 1500, 1850, 1900};
 
 
     public Shooter(OpMode opMode, GamepadHelper gamepadHelper){
@@ -172,12 +182,14 @@ public class Shooter {
 
     /** Hood (us) for this distance (mm): the shot table, or the fixed hoodAng (Auto passes 0). */
     public double getHoodAngle(double dist) {
+        if (fixedShotFallback) return FALLBACK_HOOD_US;
         if (!USE_SHOT_TABLE || dist <= 0) return hoodAng;
         return interpolate(TABLE_DIST_MM, TABLE_HOOD_US, dist);
     }
 
     /** Flywheel speed (ticks/sec) for this distance (mm): the shot table, or the fixed Vel (Auto passes 0). */
     public double getVelocity(double dist) {
+        if (fixedShotFallback) return FALLBACK_VEL;
         if (!USE_SHOT_TABLE || dist <= 0) return Vel;
         return interpolate(TABLE_DIST_MM, TABLE_VEL, dist);
     }
@@ -255,6 +267,10 @@ public class Shooter {
             // ion know why we got updateflywheel it can lwk js be here
             setFlywheelSpeed(0);  // stops the motors and clears the integral
         }
+
+        // At speed = flywheel on AND within AT_SPEED_TOLERANCE of the table's speed for this distance
+        // (the real goal, not the ramp). Drives the right light.
+        atSpeed = runFlywheel && Math.abs(getVelocity(dist) - filteredVelocity) <= AT_SPEED_TOLERANCE;
 
         // ---- Graphable values (open the Graph tab in Panels) ----
         // Plain numbers so Panels can plot them; target reads 0 while the flywheel is off.

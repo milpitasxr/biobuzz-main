@@ -582,8 +582,8 @@
     {
       "kind": "wait",
       "id": "w1",
-      "name": "Launch 1: 0.3 s settle + 2 s feed (tip 1)",
-      "durationMs": 2300
+      "name": "Launch 1: 0.5 s settle + 2 s feed (tip 1)",
+      "durationMs": 2500
     },
     {
       "kind": "path",
@@ -602,8 +602,8 @@
     {
       "kind": "wait",
       "id": "w3",
-      "name": "Launch 2: 0.3 s settle + 2 s feed",
-      "durationMs": 2300
+      "name": "Launch 2: 0.5 s settle + 2 s feed",
+      "durationMs": 2500
     },
     {
       "kind": "path",
@@ -630,8 +630,8 @@
     {
       "kind": "wait",
       "id": "w7",
-      "name": "Launch 3: 0.3 s settle + 2 s feed (tip 2)",
-      "durationMs": 2300
+      "name": "Launch 3: 0.5 s settle + 2 s feed (tip 2)",
+      "durationMs": 2500
     },
     {
       "kind": "path",
@@ -658,8 +658,8 @@
     {
       "kind": "wait",
       "id": "w11",
-      "name": "Launch 4: 0.3 s settle + 2 s feed (failsafe)",
-      "durationMs": 2300
+      "name": "Launch 4: 0.5 s settle + 2 s feed (failsafe)",
+      "durationMs": 2500
     }
   ],
   "fieldPoints": [],

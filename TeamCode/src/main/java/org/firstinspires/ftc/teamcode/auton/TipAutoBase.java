@@ -40,7 +40,8 @@ import java.util.List;
  * Red auto from the Pedro Pathing Visualizer: launch preloads, garden pickup, second flower,
  * alliance flower, then push the partner and park. 12 paths, about 29 s in the visualizer.
  *
- * Place the robot at (55, 9) facing 90 deg (Pedro coordinates) before INIT.
+ * Place the robot at the original spot, back on the wall, facing the hive: (55, 9) facing 90 deg (Pedro
+ * coordinates), before INIT. It drives 6 in forward and 4 in right (to x 59, in line with the hive) to shoot.
  *
  * This is the shared code, not an OpMode on its own. Several OpModes use it (same start, shooter, intake,
  * lights and settings) and each picks a Routine:
@@ -55,7 +56,7 @@ import java.util.List;
  * is at speed (at most LAUNCH_SPEED_WAIT_MAX_MS; only the preloads ever wait, the first spot is close to
  * the start), then feeds the balls through (Intake.shoot) for LAUNCH_MS. The intake turns on for the garden
  * and never turns off after that: each launch goes straight back to intaking (like A after Y in TeleOp).
- * The turret is held facing straight forward: the path headings at the launch spots (90 / 270 deg) aim the robot.
+ * The turret is held facing straight forward: the path headings at the launch spots (LAUNCH1/2_HEADING, 90 / 270 deg) aim the robot.
  * The scraper (TeleOp dpad down / dpad up) is up from INIT and for the garden. It only goes down for the
  * flowers: the pollen sits in the bottom of the flower, so the scraper drops on the way there and is already
  * down when the robot drives in, sliding in underneath to scrape the pollen out. The robot backs off with it
@@ -79,7 +80,7 @@ public abstract class TipAutoBase extends OpMode {
     private static final double LAUNCH_MS = 2000;
     // At every launch spot the robot sits still this long before feeding, so it isn't still rolling
     // forward when the balls go (ms).
-    private static final double LAUNCH_SETTLE_MS = 300;
+    private static final double LAUNCH_SETTLE_MS = 500;
     // Before feeding, a launch also waits for the flywheel to be at speed, but never longer than this (ms).
     // It counts at the same time as LAUNCH_SETTLE_MS, so it only adds time if the flywheel is still slow.
     private static final double LAUNCH_SPEED_WAIT_MAX_MS = 1000;
@@ -91,6 +92,13 @@ public abstract class TipAutoBase extends OpMode {
     // How fast the robot drives into the back flower, as a fraction of full speed (1 = full). Slower so the
     // scraper slides in under the pollen instead of slamming the flower. Full speed again once it's in.
     private static final double BACK_FLOWER_DRIVE_IN_SPEED = 0.4;
+    // Wiggle at each flower: once the robot is in, it backs off WIGGLE_IN and pushes back in, a few times, with the
+    // scraper down, so the scraper works all the pollen out of the bottom of the flower. Each move takes
+    // WIGGLE_STEP_MS, so one back-and-in is 0.5 s. It uses up the intake wait (whatever is left, it holds in).
+    private static final double WIGGLE_IN = 3;                // inches back off each time
+    private static final double WIGGLE_STEP_MS = 250;
+    private static final int BACK_FLOWER_WIGGLES = 3;         // 1.5 s of the back flower's 1.8 s (same total time)
+    private static final int ALLIANCE_FLOWER_WIGGLES = 2;     // 1.0 s (was a 0.8 s wait)
     // How close to Shooter.Vel (ticks/sec) the flywheel must be to count as "at speed" (blue vs red light).
     private static final double SPEED_TOLERANCE = 50;
 
@@ -112,10 +120,16 @@ public abstract class TipAutoBase extends OpMode {
     // straight at the cell) and the same Shooter.Vel / hoodAng work for both. The visualizer pair was 20.5 / 121.
     // LAUNCH1_Y = 15 -> LAUNCH2_Y = 126.5: the robot's back is then about 2 in below the top flower's tip.
     private static final double LAUNCH2_Y = 141.5 - LAUNCH1_Y;
-    // Both launch spots' x: the center of the 3rd tile from the left wall (2.5 tiles of 23.6 in), where the hive's
-    // red cells are. Shooting straight (90 / 270) from here goes straight at the cell. Was 55, about 4 in left of
-    // the cell, so the shots landed to the left. The start stays at x 55: the first drive shifts 4 in right.
+    // Where the robot STARTS: the original spot, x 55, back on the start wall, facing 90 (START_X).
+    // Both launch spots are 4 in right of that, at x 59: the middle of the 3rd tile from the left wall (2.5 tiles of
+    // 23.6 in), directly in line with the middle of the hive's red cells, so the shots go straight at the hive.
+    // The first drive goes 6 in forward and 4 in right before the preloads are shot.
+    private static final double START_X = 55;
     private static final double LAUNCH_X = 59;
+    // Aim at the launch spots (degrees): straight at the hive. The second spot is the mirror image (270).
+    // Shots left: lower LAUNCH1_HEADING. Right: raise it. Each degree is about 0.6 in at the cell.
+    private static final double LAUNCH1_HEADING = 90;
+    private static final double LAUNCH2_HEADING = 360 - LAUNCH1_HEADING;
 
     // Scraper at the flowers (second flower and alliance flower).
     // It drops (with the intake on, like dpad down) on the way to the spot in front of the flower, once the
@@ -162,6 +176,7 @@ public abstract class TipAutoBase extends OpMode {
     private final List<String> timeline = new ArrayList<>(); // "Launch 1 0.9", "Back flower 12.9", ... (seconds)
     private int launchCount = 0;
     private Pose flowerStop; // where the robot actually stopped at the last flower (scraper goes up SCRAPER_UP_IN from here)
+    private Pose wiggleBase; // where the robot hit the flower, the wiggle backs off from here
     private final ElapsedTime pushTimer = new ElapsedTime();  // time since the current driveInto path started
     private final ElapsedTime stillTimer = new ElapsedTime(); // time the robot has been almost still
     private final ElapsedTime scraperDownTimer = new ElapsedTime(); // time since the scraper was told to drop
@@ -174,10 +189,11 @@ public abstract class TipAutoBase extends OpMode {
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
-    private final Pose start = poseFactory.of(55, 9, 90);
+    // Start: the original spot (START_X = 55), back on the wall (y 9), facing 90. The first launch spot is 4 in right.
+    private final Pose start = poseFactory.of(START_X, 9, 90);
     // The first launch spot is (LAUNCH_X, LAUNCH1_Y) (settings above). The visualizer export had (55, 20.5).
-    // Heading 90 (straight up the field) aims the preloads; the visualizer had 85, which missed.
-    private final Pose preloadlaunch = poseFactory.of(LAUNCH_X, LAUNCH1_Y, 90);
+    // LAUNCH1_HEADING (90, straight at the hive) aims the preloads.
+    private final Pose preloadlaunch = poseFactory.of(LAUNCH_X, LAUNCH1_Y, LAUNCH1_HEADING);
     // The garden pickup ends at (GARDEN_X, GARDEN_Y) (settings above). The visualizer export had (8.5, 11).
     private final Pose gardenpickup = poseFactory.of(GARDEN_X, GARDEN_Y, -90);
     private final Pose gardenpickupControl1 = poseFactory.of(30, 21, 0);
@@ -188,8 +204,8 @@ public abstract class TipAutoBase extends OpMode {
     private final Pose gardenpickupSegment1End = poseFactory.of(GARDEN_X, GARDEN_Y, 270);
     private final Pose gardenpickupSegment2Heading = poseFactory.of(GARDEN_X, GARDEN_Y, 270);
     private final Pose gardentosecondlaunchStart = poseFactory.of(GARDEN_X, GARDEN_Y, 270);
-    // Second launch spot: (LAUNCH_X, LAUNCH2_Y) facing 270 (settings above). The visualizer had (55, 121) facing 275.
-    private final Pose gardentosecondlaunch = poseFactory.of(LAUNCH_X, LAUNCH2_Y, 270);
+    // Second launch spot: (LAUNCH_X, LAUNCH2_Y) facing LAUNCH2_HEADING (settings above). The visualizer had (55, 121) facing 275.
+    private final Pose gardentosecondlaunch = poseFactory.of(LAUNCH_X, LAUNCH2_Y, LAUNCH2_HEADING);
     // Control points moved away from the hive (was 36,32 / 46,69 / 9,109): ~8 in of clearance instead of ~3
     private final Pose gardentosecondlaunchControl1 = poseFactory.of(34, 34, 0);
     private final Pose gardentosecondlaunchControl2 = poseFactory.of(42, 78, 0);
@@ -207,7 +223,7 @@ public abstract class TipAutoBase extends OpMode {
     private final Pose intakesecondflower = poseFactory.of(BACK_FLOWER_X, 127.5, 90);
     private final Pose backoffsecondflower = poseFactory.of(BACK_FLOWER_X, 114, 90);
     private final Pose backtosecondlaunchStart = poseFactory.of(BACK_FLOWER_X, 114, 90);
-    private final Pose backtosecondlaunch = poseFactory.of(LAUNCH_X, LAUNCH2_Y, 270);
+    private final Pose backtosecondlaunch = poseFactory.of(LAUNCH_X, LAUNCH2_Y, LAUNCH2_HEADING);
     // The turn back to the launch spot goes 90 -> 275 clockwise like before, then the last bit 275 -> 270
     // (90 -> 270 directly is exactly half a turn, either way).
     private final Pose backtosecondlaunchTurn = poseFactory.of(LAUNCH_X, LAUNCH2_Y, 275);
@@ -221,7 +237,7 @@ public abstract class TipAutoBase extends OpMode {
     private final Pose toallianceflowerSegment2End = poseFactory.of(28, 47.2, 180);
     private final Pose intakeallianceflower = poseFactory.of(17, 47.2, 180);
     private final Pose backtofirstlaunchStart = poseFactory.of(17, 47.2, 180);
-    private final Pose backtofirstlaunch = poseFactory.of(LAUNCH_X, LAUNCH1_Y, 90); // same spot and aim as the preloads
+    private final Pose backtofirstlaunch = poseFactory.of(LAUNCH_X, LAUNCH1_Y, LAUNCH1_HEADING); // same spot and aim as the preloads
     private final Pose backtofirstlaunchControl1 = poseFactory.of(30, 47.2, 0);
     private final Pose backtofirstlaunchControl2 = poseFactory.of(36, LAUNCH1_Y, 0);
     private final Pose topushline = poseFactory.of(11, 65, -90);
@@ -247,13 +263,13 @@ public abstract class TipAutoBase extends OpMode {
 
     // "3 Tip Fallback" only (Auto3TipFallback): instead of the alliance flower, the partner's 4 preloads.
     // The partner robot is assumed against the left wall at x 0-18, y 76-94 (just below the loading zone), and its
-    // 4 preloads sit in a row against its TOP side (the side toward the loading zone and our launch spot), on the
-    // right part: about x 6-18, y 94-97. From the second launch spot our robot drives straight over, still facing
-    // 270 (no turning), drives down into the balls (scraper up, like the garden), stops pushing as soon as it hits
-    // them (no partner push), backs up and drives straight back to the second launch spot for the 4th launch.
-    // Lots of room: 18 in robot + scraper is about 17 in from the hive and 3 in from the partner when backing out.
-    private final Pose partnerballsLineUp = poseFactory.of(12, 118, 270);   // scraper tip 4.5 in above the balls
-    private final Pose partnerballsIn = poseFactory.of(12, 109.5, 270);     // 2 in past touching (111.5): it holds on the hit
+    // 4 preloads sit in a row against its TOP side (the side toward the loading zone and our launch spot), starting
+    // at the wall: about x 0-12, y 94-97. From the second launch spot our robot drives straight over, facing 270
+    // (no turning), with its left side on the wall (x 9) so the intake covers the ball in the corner. It drives down
+    // into the balls (scraper up, like the garden), stops pushing as soon as it hits them (no partner push), backs
+    // up and drives straight back to the second launch spot for the 4th launch. About 17 in from the hive.
+    private final Pose partnerballsLineUp = poseFactory.of(9, 118, 270);    // scraper tip 6.5 in above the balls
+    private final Pose partnerballsIn = poseFactory.of(9, 109.5, 270);      // 2 in past touching (111.5): it holds on the hit
     private final Pose partnerballsControl = poseFactory.of(30, 122, 0);
 
     public Path preloadlaunch() {
@@ -438,7 +454,8 @@ public abstract class TipAutoBase extends OpMode {
         return sequential(
                 mark("Alliance flower"),
                 toFlower("To alliance flower", toallianceflower(), toallianceflower),
-                intoFlower("Intake alliance flower", intakeallianceflower(), false, INTAKE_WAIT_MS, 1.0)
+                intoFlower("Intake alliance flower", intakeallianceflower(), false, INTAKE_WAIT_MS, 1.0,
+                        ALLIANCE_FLOWER_WIGGLES, intakeallianceflower)
         );
     }
 
@@ -476,7 +493,7 @@ public abstract class TipAutoBase extends OpMode {
                 mark("Back flower"),
                 toFlower("To second flower", tosecondflower(), tosecondflower),
                 intoFlower("Intake second flower", intakesecondflower(), true, BACK_FLOWER_WAIT_MS,
-                        BACK_FLOWER_DRIVE_IN_SPEED), // slow in, keeps pushing in
+                        BACK_FLOWER_DRIVE_IN_SPEED, BACK_FLOWER_WIGGLES, intakesecondflower), // slow in, wiggles, pushes in
                 leaveFlower("Back off second flower", backoffsecondflower()),
                 drive("Back to second launch", backtosecondlaunch()),
                 launch()
@@ -571,19 +588,47 @@ public abstract class TipAutoBase extends OpMode {
     }
 
     /**
-     * Drives into the flower with the scraper already down so it slides in under the pollen, then sits for
-     * waitMs with the intake running. keepPushing = true: once it hits the flower it keeps driving
-     * into it for the whole wait (back flower); false: it holds where it hit (alliance flower).
-     * driveInSpeed: top speed for the drive in (fraction of full speed, 1 = full); back to full for the wait.
+     * Drives into the flower with the scraper already down so it slides in under the pollen, wiggles (backs off
+     * WIGGLE_IN and pushes back in to deepTarget, `wiggles` times), then holds in for whatever is left of waitMs,
+     * all with the intake running. keepPushing = true: once it hits the flower it keeps driving into it (back
+     * flower); false: it holds where it hit until the wiggle starts (alliance flower).
+     * driveInSpeed: top speed for the drive in (fraction of full speed, 1 = full); back to full for the wiggle.
      */
-    private Command intoFlower(String name, Path driveIn, boolean keepPushing, double waitMs, double driveInSpeed) {
+    private Command intoFlower(String name, Path driveIn, boolean keepPushing, double waitMs, double driveInSpeed,
+                               int wiggles, Pose deepTarget) {
         return sequential(
                 instant(() -> setPathSpeed(driveInSpeed)),
                 driveInto(name, driveIn, !keepPushing),
                 instant(this::applyDriveSpeed),
-                waitMs(waitMs),
+                wiggle(name, deepTarget, wiggles),
+                waitMs(Math.max(0, waitMs - wiggles * 2 * WIGGLE_STEP_MS)),
                 instant(() -> flowerStop = follower.pose())
         );
+    }
+
+    /**
+     * At a flower, scraper down: back off WIGGLE_IN from where the robot hit the flower, then push back in toward
+     * deepTarget (past the flower, so it pushes in hard), `times` times, WIGGLE_STEP_MS per move.
+     */
+    private Command wiggle(String name, Pose deepTarget, int times) {
+        if (times <= 0) return instant(() -> { });
+        Command[] steps = new Command[1 + 2 * times];
+        steps[0] = instant(() -> {
+            wiggleBase = follower.pose();
+            currentStep = name + " (wiggling)";
+        });
+        for (int i = 0; i < times; i++) {
+            steps[1 + 2 * i] = sequential(instant(() -> follower.hold(wiggleBackPose())), waitMs(WIGGLE_STEP_MS));
+            steps[2 + 2 * i] = sequential(instant(() -> follower.hold(deepTarget)), waitMs(WIGGLE_STEP_MS));
+        }
+        return sequential(steps);
+    }
+
+    /** WIGGLE_IN straight back from where the robot hit the flower (opposite the way it's facing). */
+    private Pose wiggleBackPose() {
+        double h = wiggleBase.heading();
+        return poseFactory.of(wiggleBase.x() - WIGGLE_IN * Math.cos(h), wiggleBase.y() - WIGGLE_IN * Math.sin(h),
+                Math.toDegrees(h));
     }
 
     /**
@@ -737,7 +782,7 @@ public abstract class TipAutoBase extends OpMode {
         follower.update();
         turret.update();
         Pose pose = follower.pose();
-        telemetry.addData("Place robot at", "x 55.0  y 9.0  heading 90");
+        telemetry.addData("Place robot at", "the original spot, back on the wall, facing the hive (x %.1f  y 9.0  heading 90)", START_X);
         telemetry.addData("Robot reads", "x %.1f  y %.1f  heading %.1f",
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         telemetry.update();

@@ -23,7 +23,9 @@ public class Main extends OpMode {
     Shooter shoot;
     Turret turret;
 
-    GamepadHelper xbox;
+    GamepadHelper xbox;   // gamepad1 (driver): drive, intake/outtake/shoot, flywheel
+    GamepadHelper xbox2;  // gamepad2 (operator): scraper positions + fallbacks
+    Fallbacks fallbacks;  // gamepad2, only while BOTH triggers are held: turret by hand, corner reset, fixed shot
     GoBildaPinpointDriver pinpoint;
     Limelight3A limelight;
 
@@ -39,7 +41,9 @@ public class Main extends OpMode {
         // the Driver Hub and Panels, where number lines can be graphed. Must be the first line of init.
         telemetry = new JoinedTelemetry(PanelsTelemetry.INSTANCE.getFtcTelemetry(), telemetry);
 
-        xbox = new GamepadHelper(this);
+        xbox = new GamepadHelper(this);             // gamepad1
+        xbox2 = new GamepadHelper(this, gamepad2);  // gamepad2
+        fallbacks = new Fallbacks(this, xbox2);
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pin");
         // tryGet: null if the Limelight isn't in the config, and the localizer then runs on the Pinpoint alone
         limelight = hardwareMap.tryGet(Limelight3A.class, "lime");
@@ -49,7 +53,9 @@ public class Main extends OpMode {
         // localizer first: it sets the Pinpoint's starting pose, which the Drivetrain reads as "forward"
         localize = new localizer(pinpoint, limelight); // the actual goated class
         dt = new Drivetrain(this, localize.currentHeading(), localize.startedFromAuto); // field centric
-        intake = new Intake(this, xbox);    // X = stop, A = intake, B = outtake, Y = shoot
+        // gamepad1: X = stop, A = intake, B = outtake, Y = shoot.
+        // gamepad2 dpad: up = scraper up, down = scraper down (scraper only), left = emergency
+        intake = new Intake(this, xbox, xbox2);
         intake.scraperUp();                 // scraper always starts UP (moves as soon as INIT is pressed)
         turret = new Turret(this);
         turret.aimAt(0); // face forward until we know where we are
@@ -81,9 +87,9 @@ public class Main extends OpMode {
     @Override
     public void start() {
         localizer.chooseTarget(); // lock in the init choice (also picks up Panels edits made during init)
-        // Pose from Auto = real field heading, so "forward" is away from our driver station. The alliance
-        // was only just picked (init_loop), after the Drivetrain was built, so set it now.
-        if (localize.startedFromAuto) dt.useAllianceForward();
+        // Field-centric "forward" = away from our driver station (red +y, blue -y), with or without Auto.
+        // The alliance was only just picked (init_loop), after the Drivetrain was built, so set it now.
+        dt.useAllianceForward();
         // Flywheel spins up (ramped, see Shooter.SPINUP_RATE) as soon as START is pressed; dpad right still
         // toggles it. Turn off in Panels: Shooter -> ON_AT_START.
         shoot.runFlywheel = Shooter.ON_AT_START;
@@ -93,21 +99,28 @@ public class Main extends OpMode {
     public void loop() {
         // Read once per loop to update shi
         xbox.update();
+        xbox2.update();
         // gamepad1 START: zero the Pinpoint + recalibrate its IMU. Robot must be STILL (~0.5 s freeze).
         if (xbox.edge.get("start") == 1) localize.resetPinpointAndImu();
+        // gamepad2 fallbacks (nothing happens unless BOTH gamepad2 triggers are held). See Fallbacks.java.
+        fallbacks.update(localize, turret, shoot, dt);
         // Turret first: the localizer needs to know where the camera (on the turret) is pointing
         turret.update();
         // robotX, robotY, robotHeading, turretTargetHeading, distanceToGoal
         localizeOut = localize.update(turret.getAngle(), turret.isSettled());
-        // Only aim once the pose is real (Limelight fixed it, or Auto handed it over). Before that, face forward
-        // so the camera looks where the driver points the robot.
-        boolean poseIsReal = localize.isLocalized() || localize.startedFromAuto;
-        turret.aimAt(poseIsReal ? localizeOut[localizer.TURRET_ANGLE] : 0);
-        // Left LED: green Pinpoint + Limelight, blue Pinpoint only, off nothing.
-        // Right LED: purple shooting, green 4 balls + flywheel on, cyan 4 balls + flywheel off, red not 4 balls.
+        // Only aim once the pose is real (Limelight fixed it, Auto handed it over, or a gamepad2 corner reset).
+        // Before that, face forward so the camera looks where the driver points the robot.
+        // Gamepad2 turret-by-hand fallback overrides all of it.
+        boolean poseIsReal = localize.isLocalized() || localize.startedFromAuto || localize.poseSetByHand;
+        double autoAim = poseIsReal ? localizeOut[localizer.TURRET_ANGLE] : 0;
+        turret.aimAt(fallbacks.manualTurret ? fallbacks.manualTurretAngle : autoAim);
+        // Left LED: RED turret at the edge of its travel, else green Pinpoint + Limelight, blue Pinpoint only, off.
+        // Right LED: purple shooting, FLASHING RED flywheel on but not at the table's speed, green 4 balls +
+        // at speed, cyan 4 balls + flywheel off, red not 4 balls. (Every color: Turret.setLeds.)
         // "Shooting" = feed running into a spinning flywheel (Y with the flywheel on).
         boolean shooting = intake.isShooting() && shoot.runFlywheel;
-        turret.setLeds(localize.localizationState(), intake.isFull(), shoot.runFlywheel, shooting);
+        turret.setLeds(localize.localizationState(), turret.isAtEdge(),
+                intake.isFull(), shoot.runFlywheel, shoot.atSpeed, shooting);
         getBatVolts();
 
         // update da subsystems
@@ -142,7 +155,9 @@ public class Main extends OpMode {
         double dist = localizeOut[localizer.DISTANCE];
         telemetry.addData("Shot", "%.0f mm -> %.0f ticks/s, hood %.0f us   (flywheel now %.0f)%s",
                 dist, shoot.getVelocity(dist), shoot.getHoodAngle(dist), shoot.getMeasuredVelocity(),
-                Shooter.USE_SHOT_TABLE ? "" : "  [table OFF: fixed Vel/hoodAng]");
+                shoot.fixedShotFallback ? "  [FALLBACK fixed shot]"
+                        : Shooter.USE_SHOT_TABLE ? "" : "  [table OFF: fixed Vel/hoodAng]");
+        telemetry.addData("Fallbacks (gamepad2)", fallbacks.status(shoot));
         // Tune Intake.STOP_CURRENT_AMPS from this: note the amps with 3 balls vs 4 while intaking
         telemetry.addData("Intake current (A)", "%.2f  (cutoff %.1f)  full: %s",
                 intake.getIntakeAmps(), Intake.STOP_CURRENT_AMPS, intake.isFull());

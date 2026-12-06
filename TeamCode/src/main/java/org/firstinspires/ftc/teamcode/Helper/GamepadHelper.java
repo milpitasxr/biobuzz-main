@@ -10,15 +10,22 @@ public class GamepadHelper {
     private OpMode op;
     private Gamepad xbox;
 
-    // previous states for detection
-    public static HashMap<String, Boolean> prev = new HashMap<>();
+    // previous states for detection. One set PER controller (not static), so gamepad1 and gamepad2
+    // helpers don't overwrite each other's button presses.
+    public HashMap<String, Boolean> prev = new HashMap<>();
 
     // output: 1 = rising, -1 = falling, 0 = none
-    public static HashMap<String, Integer> edge = new HashMap<>();
+    public HashMap<String, Integer> edge = new HashMap<>();
 
+    /** Reads gamepad1. */
     public GamepadHelper(OpMode opmode){
+        this(opmode, opmode.gamepad1);
+    }
+
+    /** Reads the given controller (e.g. opmode.gamepad2). */
+    public GamepadHelper(OpMode opmode, Gamepad gamepad){
         op = opmode;
-        xbox = op.gamepad1;
+        xbox = gamepad;
 
         // face buttons
         init("a");

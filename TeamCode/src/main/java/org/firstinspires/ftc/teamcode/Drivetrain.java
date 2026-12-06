@@ -48,6 +48,18 @@ public class Drivetrain {
     double lastFieldHeading;       // last loop's heading, for the turn rate
     long lastHeadingNs = 0;
     double lastTurnRate = 0;       // rad/s, kept for telemetry
+    long noHoldUntilNs = 0;        // don't lock a heading before this (just after a heading reset)
+
+    /**
+     * The heading was just reset by hand (gamepad2 corner fallback): drop the held heading, which is in the
+     * old frame, so the robot doesn't spin to "fix" it. Waits 0.25 s for the Pinpoint's new heading to come
+     * through, then holds wherever the robot is.
+     */
+    public void resetHeadingHold() {
+        holdingHeading = false;
+        headingPID.reset();
+        noHoldUntilNs = System.nanoTime() + 250_000_000L;
+    }
 
     /**
      * @param startHeading    the robot's field heading at init (rad), from the localizer
@@ -62,13 +74,10 @@ public class Drivetrain {
         leftBack = op.hardwareMap.get(DcMotorEx.class, "bL");
         rightBack = op.hardwareMap.get(DcMotorEx.class, "bR");
 
-        // Real field heading -> use the alliance's forward. Made-up start (testing from 0,0,0) ->
-        // whatever way the robot faces right now is forward, like before.
-        if (startedFromAuto) {
-            driverForward = Math.toRadians(localizer.RED_ALLIANCE ? RED_FORWARD_DEG : BLUE_FORWARD_DEG);
-        } else {
-            driverForward = startHeading;
-        }
+        // ALWAYS the alliance's forward (away from our driver station), with or without Auto: the heading is a
+        // real field heading either way (from Auto, or the robot faces +x at INIT). Main sets it again at
+        // START, once the alliance has been picked. Back still re-aims "forward" by hand.
+        useAllianceForward();
 
         targetHeading = startHeading;
         lastFieldHeading = startHeading;
@@ -85,8 +94,8 @@ public class Drivetrain {
     }
 
     /**
-     * "Forward" = straight away from our alliance's driver station. Main calls this at START when the pose
-     * came from Auto, because the alliance is picked in init_loop, AFTER this Drivetrain was built.
+     * "Forward" = straight away from our alliance's driver station: red +y (90), blue -y (-90).
+     * Main calls this at START, because the alliance is picked in init_loop, AFTER this Drivetrain was built.
      */
     public void useAllianceForward() {
         driverForward = Math.toRadians(localizer.RED_ALLIANCE ? RED_FORWARD_DEG : BLUE_FORWARD_DEG);
@@ -189,8 +198,8 @@ public class Drivetrain {
         }
 
         if (!holdingHeading) {
-            if (!shouldLockHeading(turnRate)) {
-                return 0; // still coasting from the driver's turn, let it settle first
+            if (!shouldLockHeading(turnRate) || now < noHoldUntilNs) {
+                return 0; // still coasting from the driver's turn (or the heading was just reset), let it settle
             }
             targetHeading = fieldHeading;
             holdingHeading = true;
