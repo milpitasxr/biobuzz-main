@@ -47,7 +47,7 @@ public class Shooter {
     // anti-RPM-drop parameters
     public static double DROP_THRESHOLD = 50;   // ticks/sec drop that triggers boost
     public static double DROP_BOOST = 2;        // extra voltage added during a shot (TeleOp)
-    public static double AUTO_DROP_BOOST = 1.8; // the same, but for the autos (tuned 2026-12-05)
+    public static double AUTO_DROP_BOOST = 2; // the same, but for the autos (tuned 2026-12-05)
     public boolean inAuto = false;              // the autos set this, so they use AUTO_DROP_BOOST
     public boolean runFlywheel = false;
     public double batteryVoltage = 0;

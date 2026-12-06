@@ -32,9 +32,12 @@ public class Fallbacks {
     private static final double STICK_DEADZONE = 0.1;
 
     // 2. Corners. Field is 144 in square: walls at +-1828.8 mm from the HIVE center (our 0, 0).
-    // Robot is 18 in square: pushed against a wall, its center is 228.6 mm (9 in) off that wall.
+    // Robot is 18 in LONG (front to back) and 16 in WIDE (side to side). In the corner its BACK is on the
+    // alliance wall, so its center is 9 in (228.6 mm) off that wall, and its SIDE is on the side wall,
+    // so its center is 8 in (203.2 mm) off that one.
     private static final double WALL_MM = 1828.8;
-    private static final double HALF_ROBOT_MM = 228.6;
+    private static final double HALF_LENGTH_MM = 228.6;
+    private static final double HALF_WIDTH_MM = 203.2;
 
     private final Gamepad pad;
     private final GamepadHelper edges;
@@ -99,16 +102,19 @@ public class Fallbacks {
 
     /**
      * Where the robot center is in an alliance corner, back on the alliance wall, facing away from the drivers.
-     * Red (drivers on the -y wall, facing +y): left = (-1600, -1600), right = (1600, -1600), heading 90.
-     * Blue (drivers on the +y wall, facing -y): left = (1600, 1600), right = (-1600, 1600), heading -90.
+     * Red (drivers on the -y wall, facing +y): left = (-1626, -1600), right = (1626, -1600), heading 90.
+     * Blue (drivers on the +y wall, facing -y): left = (1626, 1600), right = (-1626, 1600), heading -90.
+     * (1600 = 72 in - 9 in, half the LENGTH, off the alliance wall. 1626 = 72 in - 8 in, half the WIDTH,
+     * off the side wall.)
      */
     public static Pose cornerPose(boolean red, boolean left) {
         double forward = Math.toRadians(red ? Drivetrain.RED_FORWARD_DEG : Drivetrain.BLUE_FORWARD_DEG);
         double fx = Math.cos(forward), fy = Math.sin(forward); // away from our drivers
         double lx = -fy, ly = fx;                              // our drivers' left
         double side = left ? 1 : -1;
-        double d = WALL_MM - HALF_ROBOT_MM;                    // wall to robot center
-        return new Pose((-fx + side * lx) * d, (-fy + side * ly) * d, forward);
+        double back = WALL_MM - HALF_LENGTH_MM;                // center from the field center, toward our wall
+        double sideways = WALL_MM - HALF_WIDTH_MM;             // center from the field center, toward the side wall
+        return new Pose(-fx * back + side * lx * sideways, -fy * back + side * ly * sideways, forward);
     }
 
     /** One line for telemetry. */
